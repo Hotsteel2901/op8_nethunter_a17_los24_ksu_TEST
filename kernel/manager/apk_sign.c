@@ -367,5 +367,16 @@ int get_pkg_from_apk_dir_path(char *pkg, const char *path)
 
 bool is_manager_apk(char *path)
 {
-	return check_v2_signature(path, EXPECTED_MANAGER_SIZE, EXPECTED_MANAGER_HASH);
+	if (check_v2_signature(path, EXPECTED_MANAGER_SIZE, EXPECTED_MANAGER_HASH))
+		return true;
+	// tiann/KernelSU (Official)
+	if (check_v2_signature(path, 0x033b, "c371061b19d8c7d7d6133c6a9bafe198fa944e50c1b31c9d8daa8d7f1fc2d2d6"))
+		return true;
+	// Baka-SU/BakaSU
+	if (check_v2_signature(path, 0x377, "d3469712b6214462764a1d8d3e5cbe1d6819a0b629791b9f4101867821f1df64"))
+		return true;
+	// SukiSU-Nova
+	if (check_v2_signature(path, 0x35c, "56695cfa454a72060641830a5c64297aaf3f21f8d55db4a21f83d9ab5be0cd19"))
+		return true;
+	return false;
 }
