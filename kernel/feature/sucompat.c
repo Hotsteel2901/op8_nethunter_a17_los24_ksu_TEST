@@ -372,16 +372,15 @@ static inline int do_ksu_handle_execveat_sucompat(int *fd, const char *filename,
 // fd, filename, argv, envp, flags and retval were NOT provided in bprm_committed_creds (KSU_COMPAT_NO_POST_EXECVE_HOOK)!
 int ksu_handle_post_execve_common(int *fd, const char **filename, void *argv, void *envp, int *flags, int *retval)
 {
-    if (likely(!test_thread_flag(TIF_PROC_IN_KSU_EXECVE))) {
+    if (likely(!test_and_clear_thread_flag(TIF_PROC_IN_KSU_EXECVE))) {
         return -EINVAL;
+    }
+    if (retval && *retval != 0) {
+        return *retval;
     }
 #ifndef KSU_COMPAT_HAS_SUSFS_INSTALL_SU_FD_DIRECT_CALL
     ksu_install_su_fd();
 #endif
-    // #ifdef KSU_COMPAT_NO_POST_EXECVE_HOOK
-    //     return 0;
-    // #endif
-    // TODO Implement tmpfd of ksud when KSU_COMPAT_NO_POST_EXECVE_HOOK is not defined
     return 0;
 }
 

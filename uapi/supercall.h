@@ -237,6 +237,14 @@ struct ksu_lookup_symbols_cmd {
 DEFINE_KSU_UAPI_CONST(__u32, KSU_LOOKUP_SYMBOLS_MAX, 1024)
 
 // Downstream supercall struct
+struct ksu_get_hook_mode_cmd {
+    char mode[16]; // Output: hook mode string (KernelSU-Next compat)
+};
+
+struct ksu_get_version_tag_cmd {
+    char tag[32]; // Output: version tag string (KernelSU-Next compat)
+};
+
 struct ksu_get_full_version_cmd {
     char version_full[KSU_FULL_VERSION_STRING]; // Output: full version string
 };
@@ -310,6 +318,8 @@ DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_GET_UID_POLICY_SNAPSHOT, _IOWR('K', 24, s
 DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_GET_UID_POLICY_EVENT_FD, _IOW('K', 25, struct ksu_get_uid_policy_event_fd_cmd))
 
 // Downstream add IOCTL command definitions
+DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_GET_HOOK_MODE, _IOC(_IOC_READ, 'K', 98, 0))
+DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_GET_VERSION_TAG, _IOC(_IOC_READ, 'K', 99, 0))
 DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_GET_FULL_VERSION, _IOC(_IOC_READ, 'K', 100, 0))
 DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_HOOK_TYPE, _IOC(_IOC_READ, 'K', 101, 0))
 // 102 = ENABLE_KPM (KernelPatch Module),deprecated
