@@ -1,0 +1,98 @@
+From ac7e05ff06ca2011fb6674f7a7682d5ba73e271c Mon Sep 17 00:00:00 2001
+From: OnePlus8-LOS24-NetHunter <nethunter@oneplus8.local>
+Date: Wed, 30 Dec 2026 10:08:32 +0000
+Subject: [PATCH 9/9] ksu: backport path_umount and seccomp.filter_count for
+ 4.19 KernelSU variants
+
+---
+ .gitignore              |  1 +
+ fs/internal.h           |  1 +
+ fs/namespace.c          | 30 ++++++++++++++++++++++++++++++
+ include/linux/seccomp.h |  2 ++
+ 4 files changed, 34 insertions(+)
+
+diff --git a/.gitignore b/.gitignore
+index 1ca140c62..2182450df 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -139,3 +139,4 @@ kernel/configs/android-*.cfg
+ #Ignoring Android.bp link file
+ #
+ Android.bp
++drivers/kernelsu
+diff --git a/fs/internal.h b/fs/internal.h
+index c02439a5d..86ccac4a6 100644
+--- a/fs/internal.h
++++ b/fs/internal.h
+@@ -86,6 +86,7 @@ extern int finish_automount(struct vfsmount *, struct path *);
+ extern int sb_prepare_remount_readonly(struct super_block *);
+ 
+ extern void __init mnt_init(void);
++int path_umount(struct path *path, int flags);
+ 
+ extern int __mnt_want_write_file(struct file *);
+ extern void __mnt_drop_write_file(struct file *);
+diff --git a/fs/namespace.c b/fs/namespace.c
+index 4a69b9107..5a0bbf438 100644
+--- a/fs/namespace.c
++++ b/fs/namespace.c
+@@ -1762,6 +1762,36 @@ SYSCALL_DEFINE1(oldumount, char __user *, name)
+ 
+ #endif
+ 
++static int can_umount(const struct path *path, int flags)
++ {
++	 struct mount *mnt = real_mount(path->mnt);
++	 if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
++		 return -EINVAL;
++	 if (!may_mount())
++		 return -EPERM;
++	 if (path->dentry != path->mnt->mnt_root)
++		 return -EINVAL;
++	 if (!check_mnt(mnt))
++		 return -EINVAL;
++	 if (mnt->mnt.mnt_flags & MNT_LOCKED)
++		 return -EINVAL;
++	 if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
++		 return -EPERM;
++	 return 0;
++ }
++
++int path_umount(struct path *path, int flags)
++ {
++	 struct mount *mnt = real_mount(path->mnt);
++	 int ret;
++	 ret = can_umount(path, flags);
++	 if (!ret)
++		 ret = do_umount(mnt, flags);
++	 dput(path->dentry);
++	 mntput_no_expire(mnt);
++	 return ret;
++ }
++
+ static bool is_mnt_ns_file(struct dentry *dentry)
+ {
+ 	/* Is this a proxy for a mount namespace? */
+diff --git a/include/linux/seccomp.h b/include/linux/seccomp.h
+index e5320f6c8..e77f7b4f3 100644
+--- a/include/linux/seccomp.h
++++ b/include/linux/seccomp.h
+@@ -11,6 +11,7 @@
+ #ifdef CONFIG_SECCOMP
+ 
+ #include <linux/thread_info.h>
++#include <linux/atomic.h>
+ #include <asm/seccomp.h>
+ 
+ struct seccomp_filter;
+@@ -27,6 +28,7 @@ struct seccomp_filter;
+  */
+ struct seccomp {
+ 	int mode;
++	atomic_t filter_count;
+ 	struct seccomp_filter *filter;
+ };
+ 
+-- 
+2.56.1
+

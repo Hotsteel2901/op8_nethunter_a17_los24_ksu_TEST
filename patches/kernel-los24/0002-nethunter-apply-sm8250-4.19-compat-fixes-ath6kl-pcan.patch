@@ -1,0 +1,304 @@
+From 6d50e22ca1e71052fa3c46f9e4f9ba70c3e1167a Mon Sep 17 00:00:00 2001
+From: OnePlus8-LOS24-NetHunter <nethunter@oneplus8.local>
+Date: Wed, 30 Dec 2026 08:48:21 +0000
+Subject: [PATCH 2/9] nethunter: apply sm8250 4.19 compat fixes (ath6kl, pcan,
+ sunrpc/nfs, userfaultfd, mmc rtw88, statx mnt_id)
+
+---
+ drivers/net/can/usb/peak_usb/pcan_usb_pro.c |  2 +-
+ drivers/net/wireless/ath/ath6kl/main.c      |  2 +-
+ fs/nfs/read.c                               |  2 +-
+ fs/stat.c                                   | 24 ++++++++++++++-----
+ fs/userfaultfd.c                            |  2 +-
+ include/linux/stat.h                        |  1 +
+ include/linux/sunrpc/clnt.h                 |  2 ++
+ include/uapi/linux/stat.h                   | 26 +++++++++++++++++----
+ net/sunrpc/clnt.c                           |  8 ++++++-
+ samples/statx/test-statx.c                  |  2 +-
+ tools/include/uapi/linux/stat.h             | 11 ++++++++-
+ 11 files changed, 65 insertions(+), 17 deletions(-)
+
+diff --git a/drivers/net/can/usb/peak_usb/pcan_usb_pro.c b/drivers/net/can/usb/peak_usb/pcan_usb_pro.c
+index caa99f489..521ce43da 100644
+--- a/drivers/net/can/usb/peak_usb/pcan_usb_pro.c
++++ b/drivers/net/can/usb/peak_usb/pcan_usb_pro.c
+@@ -127,7 +127,7 @@ static u8 *pcan_msg_init_empty(struct pcan_usb_pro_msg *pm,
+ /*
+  * add one record to a message being built
+  */
+-static int pcan_msg_add_rec(struct pcan_usb_pro_msg *pm, u8 id, ...)
++static int pcan_msg_add_rec(struct pcan_usb_pro_msg *pm, int id, ...)
+ {
+ 	int len, i;
+ 	u8 *pc;
+diff --git a/drivers/net/wireless/ath/ath6kl/main.c b/drivers/net/wireless/ath/ath6kl/main.c
+index 702c47610..be21ff35b 100644
+--- a/drivers/net/wireless/ath/ath6kl/main.c
++++ b/drivers/net/wireless/ath/ath6kl/main.c
+@@ -641,7 +641,7 @@ void ath6kl_connect_event(struct ath6kl_vif *vif, u16 channel, u8 *bssid,
+ 	memcpy(vif->bssid, bssid, sizeof(vif->bssid));
+ 	vif->bss_ch = channel;
+ 
+-	if ((vif->nw_type == INFRA_NETWORK)) {
++	if (vif->nw_type == INFRA_NETWORK) {
+ 		ath6kl_wmi_listeninterval_cmd(ar->wmi, vif->fw_vif_idx,
+ 					      vif->listen_intvl_t, 0);
+ 		ath6kl_check_ch_switch(ar, channel);
+diff --git a/fs/nfs/read.c b/fs/nfs/read.c
+index afd447ac4..2f438267e 100644
+--- a/fs/nfs/read.c
++++ b/fs/nfs/read.c
+@@ -424,7 +424,7 @@ int nfs_readpages(struct file *filp, struct address_space *mapping,
+ 	nfs_pageio_init_read(&pgio, inode, false,
+ 			     &nfs_async_read_completion_ops);
+ 
+-	ret = read_cache_pages(mapping, pages, readpage_async_filler, &desc);
++	ret = read_cache_pages(mapping, pages, (filler_t *) readpage_async_filler, &desc);
+ 	nfs_pageio_complete(&pgio);
+ 
+ 	/* It doesn't make sense to do mirrored reads! */
+diff --git a/fs/stat.c b/fs/stat.c
+index 376543199..3681202c5 100644
+--- a/fs/stat.c
++++ b/fs/stat.c
+@@ -21,6 +21,8 @@
+ #include <linux/uaccess.h>
+ #include <asm/unistd.h>
+ 
++#include "mount.h"
++
+ /**
+  * generic_fillattr - Fill in the basic attributes from the inode struct
+  * @inode: Inode to use as the source
+@@ -45,11 +47,6 @@ void generic_fillattr(struct inode *inode, struct kstat *stat)
+ 	stat->ctime = inode->i_ctime;
+ 	stat->blksize = i_blocksize(inode);
+ 	stat->blocks = inode->i_blocks;
+-
+-	if (IS_NOATIME(inode))
+-		stat->result_mask &= ~STATX_ATIME;
+-	if (IS_AUTOMOUNT(inode))
+-		stat->attributes |= STATX_ATTR_AUTOMOUNT;
+ }
+ EXPORT_SYMBOL(generic_fillattr);
+ 
+@@ -73,8 +70,17 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
+ 
+ 	memset(stat, 0, sizeof(*stat));
+ 	stat->result_mask |= STATX_BASIC_STATS;
+-	request_mask &= STATX_ALL;
+ 	query_flags &= KSTAT_QUERY_FLAGS;
++
++	/* allow the fs to override these if it really wants to */
++	if (IS_NOATIME(inode))
++		stat->result_mask &= ~STATX_ATIME;
++	if (IS_AUTOMOUNT(inode))
++		stat->attributes |= STATX_ATTR_AUTOMOUNT;
++
++	if (IS_DAX(inode))
++		stat->attributes |= STATX_ATTR_DAX;
++
+ 	if (inode->i_op->getattr)
+ 		return inode->i_op->getattr(path, stat, request_mask,
+ 					    query_flags);
+@@ -187,6 +193,11 @@ int vfs_statx(int dfd, const char __user *filename, int flags,
+ 		goto out;
+ 
+ 	error = vfs_getattr(&path, stat, request_mask, flags);
++	stat->mnt_id = real_mount(path.mnt)->mnt_id;
++	stat->result_mask |= STATX_MNT_ID;
++	if (path.mnt->mnt_root == path.dentry)
++		stat->attributes |= STATX_ATTR_MOUNT_ROOT;
++	stat->attributes_mask |= STATX_ATTR_MOUNT_ROOT;
+ 	path_put(&path);
+ 	if (retry_estale(error, lookup_flags)) {
+ 		lookup_flags |= LOOKUP_REVAL;
+@@ -547,6 +558,7 @@ cp_statx(const struct kstat *stat, struct statx __user *buffer)
+ 	tmp.stx_rdev_minor = MINOR(stat->rdev);
+ 	tmp.stx_dev_major = MAJOR(stat->dev);
+ 	tmp.stx_dev_minor = MINOR(stat->dev);
++	tmp.stx_mnt_id = stat->mnt_id;
+ 
+ 	return copy_to_user(buffer, &tmp, sizeof(tmp)) ? -EFAULT : 0;
+ }
+diff --git a/fs/userfaultfd.c b/fs/userfaultfd.c
+index 4ed487ecf..a40c8ef48 100644
+--- a/fs/userfaultfd.c
++++ b/fs/userfaultfd.c
+@@ -235,7 +235,7 @@ static inline bool userfaultfd_huge_must_wait(struct userfaultfd_ctx *ctx,
+ 	pte_t *ptep, pte;
+ 	bool ret = true;
+ 
+-	VM_BUG_ON(!rwsem_is_locked(&mm->mmap_locked));
++	VM_BUG_ON(!rwsem_is_locked(&mm->mmap_lock));
+ 
+ 	ptep = huge_pte_offset(mm, address, vma_mmu_pagesize(vma));
+ 
+diff --git a/include/linux/stat.h b/include/linux/stat.h
+index 528c4baad..56614af83 100644
+--- a/include/linux/stat.h
++++ b/include/linux/stat.h
+@@ -47,6 +47,7 @@ struct kstat {
+ 	struct timespec64 ctime;
+ 	struct timespec64 btime;			/* File creation time */
+ 	u64		blocks;
++	u64		mnt_id;
+ };
+ 
+ #endif
+diff --git a/include/linux/sunrpc/clnt.h b/include/linux/sunrpc/clnt.h
+index d5d8afc36..e2fe89588 100644
+--- a/include/linux/sunrpc/clnt.h
++++ b/include/linux/sunrpc/clnt.h
+@@ -50,6 +50,7 @@ struct rpc_clnt {
+ 	struct rpc_iostats *	cl_metrics;	/* per-client statistics */
+ 
+ 	unsigned int		cl_softrtry : 1,/* soft timeouts */
++				cl_softerr  : 1,/* Timeouts return errors */
+ 				cl_discrtry : 1,/* disconnect before retry */
+ 				cl_noretranstimeo: 1,/* No retransmit timeouts */
+ 				cl_autobind : 1,/* use getport() */
+@@ -144,6 +145,7 @@ struct rpc_add_xprt_test {
+ #define RPC_CLNT_CREATE_INFINITE_SLOTS	(1UL << 7)
+ #define RPC_CLNT_CREATE_NO_IDLE_TIMEOUT	(1UL << 8)
+ #define RPC_CLNT_CREATE_NO_RETRANS_TIMEOUT	(1UL << 9)
++#define RPC_CLNT_CREATE_SOFTERR		(1UL << 10)
+ 
+ struct rpc_clnt *rpc_create(struct rpc_create_args *args);
+ struct rpc_clnt	*rpc_bind_new_program(struct rpc_clnt *,
+diff --git a/include/uapi/linux/stat.h b/include/uapi/linux/stat.h
+index ad80a5c88..1500a0f58 100644
+--- a/include/uapi/linux/stat.h
++++ b/include/uapi/linux/stat.h
+@@ -123,7 +123,10 @@ struct statx {
+ 	__u32	stx_dev_major;	/* ID of device containing file [uncond] */
+ 	__u32	stx_dev_minor;
+ 	/* 0x90 */
+-	__u64	__spare2[14];	/* Spare space for future expansion */
++	__u64	stx_mnt_id;
++	__u64	__spare2;
++	/* 0xa0 */
++	__u64	__spare3[12];	/* Spare space for future expansion */
+ 	/* 0x100 */
+ };
+ 
+@@ -148,9 +151,19 @@ struct statx {
+ #define STATX_BLOCKS		0x00000400U	/* Want/got stx_blocks */
+ #define STATX_BASIC_STATS	0x000007ffU	/* The stuff in the normal stat struct */
+ #define STATX_BTIME		0x00000800U	/* Want/got stx_btime */
+-#define STATX_ALL		0x00000fffU	/* All currently supported flags */
++#define STATX_MNT_ID		0x00001000U	/* Got stx_mnt_id */
++
+ #define STATX__RESERVED		0x80000000U	/* Reserved for future struct statx expansion */
+ 
++#ifndef __KERNEL__
++/*
++ * This is deprecated, and shall remain the same value in the future.  To avoid
++ * confusion please use the equivalent (STATX_BASIC_STATS | STATX_BTIME)
++ * instead.
++ */
++#define STATX_ALL		0x00000fffU
++#endif
++
+ /*
+  * Attributes to be found in stx_attributes and masked in stx_attributes_mask.
+  *
+@@ -158,9 +171,12 @@ struct statx {
+  * be of use to ordinary userspace programs such as GUIs or ls rather than
+  * specialised tools.
+  *
+- * Note that the flags marked [I] correspond to generic FS_IOC_FLAGS
++ * Note that the flags marked [I] correspond to the FS_IOC_SETFLAGS flags
+  * semantically.  Where possible, the numerical value is picked to correspond
+- * also.
++ * also.  Note that the DAX attribute indicates that the file is in the CPU
++ * direct access state.  It does not correspond to the per-inode flag that
++ * some filesystems support.
++ *
+  */
+ #define STATX_ATTR_COMPRESSED		0x00000004 /* [I] File is compressed by the fs */
+ #define STATX_ATTR_IMMUTABLE		0x00000010 /* [I] File is marked immutable */
+@@ -168,7 +184,9 @@ struct statx {
+ #define STATX_ATTR_NODUMP		0x00000040 /* [I] File is not to be dumped */
+ #define STATX_ATTR_ENCRYPTED		0x00000800 /* [I] File requires key to decrypt in fs */
+ #define STATX_ATTR_AUTOMOUNT		0x00001000 /* Dir: Automount trigger */
++#define STATX_ATTR_MOUNT_ROOT		0x00002000 /* Root of a mount */
+ #define STATX_ATTR_VERITY		0x00100000 /* [I] Verity protected file */
++#define STATX_ATTR_DAX			0x00200000 /* File is currently in DAX state */
+ 
+ 
+ #endif /* _UAPI_LINUX_STAT_H */
+diff --git a/net/sunrpc/clnt.c b/net/sunrpc/clnt.c
+index 3bdaebe5e..e408011da 100644
+--- a/net/sunrpc/clnt.c
++++ b/net/sunrpc/clnt.c
+@@ -484,8 +484,11 @@ static struct rpc_clnt *rpc_create_xprt(struct rpc_create_args *args,
+ 	}
+ 
+ 	clnt->cl_softrtry = 1;
+-	if (args->flags & RPC_CLNT_CREATE_HARDRTRY)
++	if (args->flags & (RPC_CLNT_CREATE_HARDRTRY|RPC_CLNT_CREATE_SOFTERR)) {
+ 		clnt->cl_softrtry = 0;
++		if (args->flags & RPC_CLNT_CREATE_SOFTERR)
++			clnt->cl_softerr = 1;
++	}
+ 
+ 	if (args->flags & RPC_CLNT_CREATE_AUTOBIND)
+ 		clnt->cl_autobind = 1;
+@@ -623,6 +626,7 @@ static struct rpc_clnt *__rpc_clone_client(struct rpc_create_args *args,
+ 	/* Turn off autobind on clones */
+ 	new->cl_autobind = 0;
+ 	new->cl_softrtry = clnt->cl_softrtry;
++	new->cl_softerr = clnt->cl_softerr;
+ 	new->cl_noretranstimeo = clnt->cl_noretranstimeo;
+ 	new->cl_discrtry = clnt->cl_discrtry;
+ 	new->cl_chatty = clnt->cl_chatty;
+@@ -1009,6 +1013,8 @@ void rpc_task_set_client(struct rpc_task *task, struct rpc_clnt *clnt)
+ 		atomic_inc(&clnt->cl_count);
+ 		if (clnt->cl_softrtry)
+ 			task->tk_flags |= RPC_TASK_SOFT;
++		if (clnt->cl_softerr)
++			task->tk_flags |= RPC_TASK_TIMEOUT;
+ 		if (clnt->cl_noretranstimeo)
+ 			task->tk_flags |= RPC_TASK_NO_RETRANS_TIMEOUT;
+ 		if (atomic_read(&clnt->cl_swapper))
+diff --git a/samples/statx/test-statx.c b/samples/statx/test-statx.c
+index d4d77b094..e354048de 100644
+--- a/samples/statx/test-statx.c
++++ b/samples/statx/test-statx.c
+@@ -211,7 +211,7 @@ int main(int argc, char **argv)
+ 	struct statx stx;
+ 	int ret, raw = 0, atflag = AT_SYMLINK_NOFOLLOW;
+ 
+-	unsigned int mask = STATX_ALL;
++	unsigned int mask = STATX_BASIC_STATS | STATX_BTIME;
+ 
+ 	for (argv++; *argv; argv++) {
+ 		if (strcmp(*argv, "-F") == 0) {
+diff --git a/tools/include/uapi/linux/stat.h b/tools/include/uapi/linux/stat.h
+index 7b35e98d3..ed456ac0f 100644
+--- a/tools/include/uapi/linux/stat.h
++++ b/tools/include/uapi/linux/stat.h
+@@ -148,9 +148,18 @@ struct statx {
+ #define STATX_BLOCKS		0x00000400U	/* Want/got stx_blocks */
+ #define STATX_BASIC_STATS	0x000007ffU	/* The stuff in the normal stat struct */
+ #define STATX_BTIME		0x00000800U	/* Want/got stx_btime */
+-#define STATX_ALL		0x00000fffU	/* All currently supported flags */
++
+ #define STATX__RESERVED		0x80000000U	/* Reserved for future struct statx expansion */
+ 
++#ifndef __KERNEL__
++/*
++ * This is deprecated, and shall remain the same value in the future.  To avoid
++ * confusion please use the equivalent (STATX_BASIC_STATS | STATX_BTIME)
++ * instead.
++ */
++#define STATX_ALL		0x00000fffU
++#endif
++
+ /*
+  * Attributes to be found in stx_attributes and masked in stx_attributes_mask.
+  *
+-- 
+2.56.1
+

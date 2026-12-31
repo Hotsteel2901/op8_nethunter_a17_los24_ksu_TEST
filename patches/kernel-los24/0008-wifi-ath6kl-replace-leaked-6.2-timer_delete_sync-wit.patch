@@ -1,0 +1,26 @@
+From 55022b4ce39a1c36b4ae47561e8356d424f5de71 Mon Sep 17 00:00:00 2001
+From: OnePlus8-LOS24-NetHunter <nethunter@oneplus8.local>
+Date: Wed, 30 Dec 2026 09:17:08 +0000
+Subject: [PATCH 8/9] wifi: ath6kl: replace leaked 6.2+ timer_delete_sync with
+ 4.19 del_timer_sync
+
+---
+ drivers/net/wireless/ath/ath6kl/txrx.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/ath/ath6kl/txrx.c b/drivers/net/wireless/ath/ath6kl/txrx.c
+index feeeb8b76..b86dea851 100644
+--- a/drivers/net/wireless/ath/ath6kl/txrx.c
++++ b/drivers/net/wireless/ath/ath6kl/txrx.c
+@@ -1829,7 +1829,7 @@ void aggr_reset_state(struct aggr_info_conn *aggr_conn)
+ 		return;
+ 
+ 	if (aggr_conn->timer_scheduled) {
+-		timer_delete_sync(&aggr_conn->timer);
++		del_timer_sync(&aggr_conn->timer);
+ 		aggr_conn->timer_scheduled = false;
+ 	}
+ 
+-- 
+2.56.1
+

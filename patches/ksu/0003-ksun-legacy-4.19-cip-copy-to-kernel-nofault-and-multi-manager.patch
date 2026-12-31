@@ -1,0 +1,69 @@
+From 286c96ae3b8a76bdeb413d816b66253ceabcee85 Mon Sep 17 00:00:00 2001
+From: OnePlus8-LOS24-NetHunter <nethunter@oneplus8.local>
+Date: Wed, 30 Dec 2026 09:53:23 +0000
+Subject: [PATCH] oneplus8-los24: detect 4.19 CIP copy_to_kernel_nofault
+ backport and add multi-manager keys
+
+---
+ kernel/Kbuild              |  4 ++++
+ kernel/hook/patch_memory.c |  6 +++---
+ kernel/manager/apk_sign.c  | 13 ++++++++++++-
+ 3 files changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/kernel/Kbuild b/kernel/Kbuild
+index 6c8c430a..45ef0cbf 100644
+--- a/kernel/Kbuild
++++ b/kernel/Kbuild
+@@ -344,6 +344,10 @@ ifeq ($(shell grep -q "strncpy_from_user_nofault" $(srctree)/include/linux/uacce
+ ccflags-y += -DKSU_OPTIONAL_STRNCPY
+ endif
+ 
++ifeq ($(shell grep -q "copy_to_kernel_nofault" $(srctree)/include/linux/uaccess.h; echo $$?),0)
++ccflags-y += -DKSU_HAS_COPY_TO_KERNEL_NOFAULT
++endif
++
+ ifeq ($(shell grep -q "ssize_t kernel_read" $(srctree)/fs/read_write.c; echo $$?),0)
+ ccflags-y += -DKSU_OPTIONAL_KERNEL_READ
+ endif
+diff --git a/kernel/hook/patch_memory.c b/kernel/hook/patch_memory.c
+index d9e40ccf..2017ebe7 100644
+--- a/kernel/hook/patch_memory.c
++++ b/kernel/hook/patch_memory.c
+@@ -8,9 +8,9 @@
+ #include "patch_memory.h"
+ #include <linux/version.h>
+ 
+-// copy_to_kernel_nofault() was introduced in 5.8; before that it was
+-// named probe_kernel_write()
+-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)
++// copy_to_kernel_nofault() was introduced in 5.8 (and backported to 4.19 CIP);
++// before that it was named probe_kernel_write()
++#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0) && !defined(KSU_HAS_COPY_TO_KERNEL_NOFAULT)
+ #define copy_to_kernel_nofault(dst, src, size)                                 \
+ 	probe_kernel_write((dst), (src), (size))
+ #endif
+diff --git a/kernel/manager/apk_sign.c b/kernel/manager/apk_sign.c
+index 50b59e27..52837942 100644
+--- a/kernel/manager/apk_sign.c
++++ b/kernel/manager/apk_sign.c
+@@ -367,5 +367,16 @@ int get_pkg_from_apk_dir_path(char *pkg, const char *path)
+ 
+ bool is_manager_apk(char *path)
+ {
+-	return check_v2_signature(path, EXPECTED_MANAGER_SIZE, EXPECTED_MANAGER_HASH);
++	if (check_v2_signature(path, EXPECTED_MANAGER_SIZE, EXPECTED_MANAGER_HASH))
++		return true;
++	// tiann/KernelSU (Official)
++	if (check_v2_signature(path, 0x033b, "c371061b19d8c7d7d6133c6a9bafe198fa944e50c1b31c9d8daa8d7f1fc2d2d6"))
++		return true;
++	// Baka-SU/BakaSU
++	if (check_v2_signature(path, 0x377, "d3469712b6214462764a1d8d3e5cbe1d6819a0b629791b9f4101867821f1df64"))
++		return true;
++	// SukiSU-Nova
++	if (check_v2_signature(path, 0x35c, "56695cfa454a72060641830a5c64297aaf3f21f8d55db4a21f83d9ab5be0cd19"))
++		return true;
++	return false;
+ }
+-- 
+2.56.1
+

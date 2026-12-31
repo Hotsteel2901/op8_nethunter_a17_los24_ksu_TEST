@@ -1,0 +1,104 @@
+name: Build OnePlus 8 LineageOS 24.0 Kali NetHunter + Multi-KernelSU
+
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: "KernelSU flavor to build"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - bakasu-universal
+          - sukisu-nova
+          - ksun
+          - none
+      thinlto:
+        description: "Enable Clang ThinLTO (slower build, smaller binary)"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor:
+          - bakasu-universal
+          - sukisu-nova
+          - ksun
+          - none
+    steps:
+      - name: Check requested flavor
+        id: filter
+        run: |
+          if [[ "${{ inputs.flavor }}" == "${{ matrix.flavor }}" ]] || \
+             [[ "${{ inputs.flavor }}" == "all" && "${{ matrix.flavor }}" != "none" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository (main)
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@v4
+
+      - name: Checkout patched kernel tree (kernel-lineage-24.0-nethunter)
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: kernel-lineage-24.0-nethunter
+          path: sources/kernel-los24
+
+      - name: Checkout patched BakaSU universal (ksu-bakasu-universal)
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ksu-bakasu-universal
+          path: ksu/BakaSU
+
+      - name: Checkout patched SukiSU Nova (ksu-sukisu-nova)
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ksu-sukisu-nova
+          path: ksu/SukiSU-Nova-builtin-new
+
+      - name: Checkout patched KernelSU-Next legacy (ksu-ksun-legacy)
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ksu-ksun-legacy
+          path: ksu/KernelSU-Next-legacy
+
+      - name: Install ARM64 LLVM/Clang build dependencies
+        if: steps.filter.outputs.run == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm bison flex bc cpio device-tree-compiler \
+            libelf-dev libssl-dev gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi ccache zip unzip lz4 zstd xz-utils
+
+      - name: Fetch AnyKernel3
+        if: steps.filter.outputs.run == 'true'
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git sources/AnyKernel3
+
+      - name: Build and verify kernel (${{ matrix.flavor }})
+        if: steps.filter.outputs.run == 'true'
+        run: |
+          EXTRA=""
+          [[ "${{ inputs.thinlto }}" == "true" ]] && EXTRA="--thinlto"
+          ./build_kernel.sh --flavor "${{ matrix.flavor }}" $EXTRA
+          ./package_anykernel.sh "${{ matrix.flavor }}"
+
+      - name: Upload AnyKernel3 Flashable ZIP
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetHunter-OnePlus8-LOS24-${{ matrix.flavor }}
+          path: |
+            releases/NetHunter-OnePlus8-LOS24-${{ matrix.flavor }}-*.zip
+            releases/NetHunter-OnePlus8-LOS24-${{ matrix.flavor }}-*.zip.sha256

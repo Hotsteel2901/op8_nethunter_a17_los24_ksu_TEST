@@ -1,0 +1,4469 @@
+From d7bdc856ba83117aeca3eb11c2dc3f45c9bca382 Mon Sep 17 00:00:00 2001
+From: OnePlus8-LOS24-NetHunter <nethunter@oneplus8.local>
+Date: Wed, 30 Dec 2026 08:48:21 +0000
+Subject: [PATCH 3/9] nethunter: integrate HLCAN (usb-can-2) driver and Android
+ Docker Kconfig
+
+---
+ arch/arm64/Kconfig                           |    1 +
+ docker/Kconfig                               |  322 +++
+ docker/LICENSE                               |  674 +++++++
+ docker/README.org                            |   50 +
+ drivers/net/can/Kconfig                      |    1 +
+ drivers/net/can/Makefile                     |    1 +
+ drivers/net/can/usb-can-2-module/Kconfig     |    5 +
+ drivers/net/can/usb-can-2-module/LICENSE     |  338 ++++
+ drivers/net/can/usb-can-2-module/Makefile    |    1 +
+ drivers/net/can/usb-can-2-module/README.md   |   90 +
+ drivers/net/can/usb-can-2-module/hlcan.c     |  939 +++++++++
+ drivers/net/can/usb-can-2-module/hlcan.h     |   52 +
+ drivers/net/can/usb-can-2-module/hlcan_mod.c | 1869 ++++++++++++++++++
+ 13 files changed, 4343 insertions(+)
+ create mode 100644 docker/Kconfig
+ create mode 100644 docker/LICENSE
+ create mode 100644 docker/README.org
+ create mode 100644 drivers/net/can/usb-can-2-module/Kconfig
+ create mode 100644 drivers/net/can/usb-can-2-module/LICENSE
+ create mode 100644 drivers/net/can/usb-can-2-module/Makefile
+ create mode 100644 drivers/net/can/usb-can-2-module/README.md
+ create mode 100644 drivers/net/can/usb-can-2-module/hlcan.c
+ create mode 100644 drivers/net/can/usb-can-2-module/hlcan.h
+ create mode 100644 drivers/net/can/usb-can-2-module/hlcan_mod.c
+
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index 479ca09d9..54b276081 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -1815,3 +1815,4 @@ source "arch/arm64/kvm/Kconfig"
+ if CRYPTO
+ source "arch/arm64/crypto/Kconfig"
+ endif
++source "docker/Kconfig"
+diff --git a/docker/Kconfig b/docker/Kconfig
+new file mode 100644
+index 000000000..27d3aec0a
+--- /dev/null
++++ b/docker/Kconfig
+@@ -0,0 +1,322 @@
++menu "Utilities"
++
++config DOCKER
++
++	bool "Docker support"
++
++	default n
++
++	help
++
++		Enable options required for Docker.
++
++
++
++	select PROC_PID_CPUSET
++
++	select NET
++
++	select NETDEVICES
++
++	select NET_CORE
++
++	select INET
++
++	select IPV6
++
++	select NET_L3_MASTER_DEV
++
++	select NETFILTER
++
++	select NETFILTER_ADVANCED
++
++	select NF_CONNTRACK
++
++	select NETFILTER_XTABLES
++
++	select NF_CONNMARK_IPV4
++
++	select IP_NF_IPTABLES
++
++	select NF_NAT_MASQUERADE_IPV4
++
++	select IP_NF_NAT
++
++	select IP_NF_TARGET_NETMAP # TODO: required?
++
++	select IP_NF_TARGET_REDIRECT # TODO: required?
++
++	select NET_SCHED
++
++	select CGROUP_NET_PRIO
++
++	select CGROUP_NET_CLASSID
++
++	select MD
++
++	select TTY
++
++	select UNIX98_PTYS
++
++	select HUGETLBFS # TODO: overlay?
++
++	select PERSISTENT_KEYRINGS # TODO: required?
++
++	select ENCRYPTED_KEYS # TODO: required?
++
++	select KEY_DH_OPERATIONS # TODO: required?
++
++
++
++	# From ebuild
++
++	select NAMESPACES
++
++	select NET_NS
++
++	select PID_NS
++
++	select IPC_NS
++
++	select UTS_NS
++
++	select CGROUP_CPUACCT
++
++	select CGROUP_DEVICE
++
++	select CGROUP_FREEZER
++
++	select CPUSETS
++
++	select BLOCK
++
++	select BLK_CGROUP
++
++	select BLK_DEV_THROTTLING
++
++	select KEYS
++
++	select VETH
++
++	select BRIDGE
++
++	select BRIDGE_NETFILTER
++
++	select NF_NAT_IPV4
++
++	select IP_NF_FILTER
++
++	select IP_NF_TARGET_MASQUERADE
++
++	select NETFILTER_XT_MATCH_ADDRTYPE
++
++	select NETFILTER_XT_MATCH_CONNTRACK
++
++	select NETFILTER_XT_MATCH_IPVS
++
++	select NF_NAT
++
++	select NF_NAT_NEEDED
++
++	select POSIX_MQUEUE
++
++	select USER_NS
++
++	select SECCOMP
++
++	select CGROUP_PIDS
++
++	select CGROUP_HUGETLB
++
++	select NET_CLS_CGROUP
++
++	select RT_GROUP_SCHED
++
++	select IP_VS
++
++	select IP_VS_PROTO_TCP
++
++	select IP_VS_PROTO_UDP
++
++	select IP_VS_NFCT
++
++	select IP_VS_RR
++
++	select VXLAN
++
++	select IPVLAN
++
++	select VLAN_8021Q
++
++	select BRIDGE_VLAN_FILTERING
++
++	select SECURITY_APPARMOR
++
++	select MACVLAN
++
++	select DUMMY
++
++	select DEVPTS_MULTIPLE_INSTANCES
++
++
++config DOCKER_STATISTICS
++
++	bool "Gathering statistics BROKEN"
++
++	default y if DOCKER
++
++	depends on DOCKER
++
++	help
++
++		Allow gathering statistics from running containers
++
++
++
++	select RESOURCE_COUNTERS
++
++	select CGROUP_PERF
++
++	select CFS_BANDWIDTH
++
++
++
++## Required kernel version: 4.5
++
++
++
++
++
++config DOCKER_SWAP
++
++	bool "Enable swap limit"
++
++	default n
++
++	depends on DOCKER
++
++	help
++
++		Yes if you want to be able to limit swap usage of containers
++	
++	select MEMCG
++
++	select MEMCG_SWAP
++
++	select MEMCG_SWAP_ENABLED
++
++
++
++config DOCKER_SECURE_NETWORKS
++
++	bool "Secure networks"
++
++	default y if DOCKER
++
++	depends on DOCKER
++
++	help
++
++		Yes if you use secure networks
++
++
++
++	select XFRM_ALGO
++
++	select XFRM_USER
++
++
++
++
++
++config DOCKER_AUFS
++
++	bool "Use aufs"
++
++	default y if DOCKER
++
++	depends on DOCKER
++
++	help
++
++		Yes if you are using aufs
++
++
++
++	select AUFS_FS
++
++	select EXT4_FS_POSIX_ACL
++
++	select EXT4_FS_SECURITY
++
++
++
++config DOCKER_BTRFS
++
++	bool "Use btrfs"
++
++	default n
++
++	depends on DOCKER
++
++	help
++
++		Yes if you are using btrfs
++
++
++
++	select BTRFS_FS
++
++	select BTRFS_FS_POSIX_ACL
++
++
++
++config DOCKER_DEVICE_MAPPER
++
++	bool "Device Mapper support"
++
++	default y if DOCKER
++
++	depends on DOCKER
++
++	help
++
++		Yes if you want support for device mapper (recommended)
++
++
++
++	select BLK_DEV_DM
++
++	select DM_THIN_PROVISIONING
++
++	select EXT4_FS
++
++	select EXT4_FS_POSIX_ACL
++
++	select EXT4_FS_SECURITY
++
++
++
++config DOCKER_OVERLAY_FS
++
++	bool "Use overlay FS"
++
++	default y
++
++	depends on DOCKER
++
++	help
++
++		Yes if want to use the Overlay FS (recommended)
++
++
++
++	select OVERLAY_FS
++
++	select EXT4_FS_SECURITY
++
++	select EXT4_FS_POSIX_ACL
++
++
++
++endmenu
+diff --git a/docker/LICENSE b/docker/LICENSE
+new file mode 100644
+index 000000000..f288702d2
+--- /dev/null
++++ b/docker/LICENSE
+@@ -0,0 +1,674 @@
++                    GNU GENERAL PUBLIC LICENSE
++                       Version 3, 29 June 2007
++
++ Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
++ Everyone is permitted to copy and distribute verbatim copies
++ of this license document, but changing it is not allowed.
++
++                            Preamble
++
++  The GNU General Public License is a free, copyleft license for
++software and other kinds of works.
++
++  The licenses for most software and other practical works are designed
++to take away your freedom to share and change the works.  By contrast,
++the GNU General Public License is intended to guarantee your freedom to
++share and change all versions of a program--to make sure it remains free
++software for all its users.  We, the Free Software Foundation, use the
++GNU General Public License for most of our software; it applies also to
++any other work released this way by its authors.  You can apply it to
++your programs, too.
++
++  When we speak of free software, we are referring to freedom, not
++price.  Our General Public Licenses are designed to make sure that you
++have the freedom to distribute copies of free software (and charge for
++them if you wish), that you receive source code or can get it if you
++want it, that you can change the software or use pieces of it in new
++free programs, and that you know you can do these things.
++
++  To protect your rights, we need to prevent others from denying you
++these rights or asking you to surrender the rights.  Therefore, you have
++certain responsibilities if you distribute copies of the software, or if
++you modify it: responsibilities to respect the freedom of others.
++
++  For example, if you distribute copies of such a program, whether
++gratis or for a fee, you must pass on to the recipients the same
++freedoms that you received.  You must make sure that they, too, receive
++or can get the source code.  And you must show them these terms so they
++know their rights.
++
++  Developers that use the GNU GPL protect your rights with two steps:
++(1) assert copyright on the software, and (2) offer you this License
++giving you legal permission to copy, distribute and/or modify it.
++
++  For the developers' and authors' protection, the GPL clearly explains
++that there is no warranty for this free software.  For both users' and
++authors' sake, the GPL requires that modified versions be marked as
++changed, so that their problems will not be attributed erroneously to
++authors of previous versions.
++
++  Some devices are designed to deny users access to install or run
++modified versions of the software inside them, although the manufacturer
++can do so.  This is fundamentally incompatible with the aim of
++protecting users' freedom to change the software.  The systematic
++pattern of such abuse occurs in the area of products for individuals to
++use, which is precisely where it is most unacceptable.  Therefore, we
++have designed this version of the GPL to prohibit the practice for those
++products.  If such problems arise substantially in other domains, we
++stand ready to extend this provision to those domains in future versions
++of the GPL, as needed to protect the freedom of users.
++
++  Finally, every program is threatened constantly by software patents.
++States should not allow patents to restrict development and use of
++software on general-purpose computers, but in those that do, we wish to
++avoid the special danger that patents applied to a free program could
++make it effectively proprietary.  To prevent this, the GPL assures that
++patents cannot be used to render the program non-free.
++
++  The precise terms and conditions for copying, distribution and
++modification follow.
++
++                       TERMS AND CONDITIONS
++
++  0. Definitions.
++
++  "This License" refers to version 3 of the GNU General Public License.
++
++  "Copyright" also means copyright-like laws that apply to other kinds of
++works, such as semiconductor masks.
++
++  "The Program" refers to any copyrightable work licensed under this
++License.  Each licensee is addressed as "you".  "Licensees" and
++"recipients" may be individuals or organizations.
++
++  To "modify" a work means to copy from or adapt all or part of the work
++in a fashion requiring copyright permission, other than the making of an
++exact copy.  The resulting work is called a "modified version" of the
++earlier work or a work "based on" the earlier work.
++
++  A "covered work" means either the unmodified Program or a work based
++on the Program.
++
++  To "propagate" a work means to do anything with it that, without
++permission, would make you directly or secondarily liable for
++infringement under applicable copyright law, except executing it on a
++computer or modifying a private copy.  Propagation includes copying,
++distribution (with or without modification), making available to the
++public, and in some countries other activities as well.
++
++  To "convey" a work means any kind of propagation that enables other
++parties to make or receive copies.  Mere interaction with a user through
++a computer network, with no transfer of a copy, is not conveying.
++
++  An interactive user interface displays "Appropriate Legal Notices"
++to the extent that it includes a convenient and prominently visible
++feature that (1) displays an appropriate copyright notice, and (2)
++tells the user that there is no warranty for the work (except to the
++extent that warranties are provided), that licensees may convey the
++work under this License, and how to view a copy of this License.  If
++the interface presents a list of user commands or options, such as a
++menu, a prominent item in the list meets this criterion.
++
++  1. Source Code.
++
++  The "source code" for a work means the preferred form of the work
++for making modifications to it.  "Object code" means any non-source
++form of a work.
++
++  A "Standard Interface" means an interface that either is an official
++standard defined by a recognized standards body, or, in the case of
++interfaces specified for a particular programming language, one that
++is widely used among developers working in that language.
++
++  The "System Libraries" of an executable work include anything, other
++than the work as a whole, that (a) is included in the normal form of
++packaging a Major Component, but which is not part of that Major
++Component, and (b) serves only to enable use of the work with that
++Major Component, or to implement a Standard Interface for which an
++implementation is available to the public in source code form.  A
++"Major Component", in this context, means a major essential component
++(kernel, window system, and so on) of the specific operating system
++(if any) on which the executable work runs, or a compiler used to
++produce the work, or an object code interpreter used to run it.
++
++  The "Corresponding Source" for a work in object code form means all
++the source code needed to generate, install, and (for an executable
++work) run the object code and to modify the work, including scripts to
++control those activities.  However, it does not include the work's
++System Libraries, or general-purpose tools or generally available free
++programs which are used unmodified in performing those activities but
++which are not part of the work.  For example, Corresponding Source
++includes interface definition files associated with source files for
++the work, and the source code for shared libraries and dynamically
++linked subprograms that the work is specifically designed to require,
++such as by intimate data communication or control flow between those
++subprograms and other parts of the work.
++
++  The Corresponding Source need not include anything that users
++can regenerate automatically from other parts of the Corresponding
++Source.
++
++  The Corresponding Source for a work in source code form is that
++same work.
++
++  2. Basic Permissions.
++
++  All rights granted under this License are granted for the term of
++copyright on the Program, and are irrevocable provided the stated
++conditions are met.  This License explicitly affirms your unlimited
++permission to run the unmodified Program.  The output from running a
++covered work is covered by this License only if the output, given its
++content, constitutes a covered work.  This License acknowledges your
++rights of fair use or other equivalent, as provided by copyright law.
++
++  You may make, run and propagate covered works that you do not
++convey, without conditions so long as your license otherwise remains
++in force.  You may convey covered works to others for the sole purpose
++of having them make modifications exclusively for you, or provide you
++with facilities for running those works, provided that you comply with
++the terms of this License in conveying all material for which you do
++not control copyright.  Those thus making or running the covered works
++for you must do so exclusively on your behalf, under your direction
++and control, on terms that prohibit them from making any copies of
++your copyrighted material outside their relationship with you.
++
++  Conveying under any other circumstances is permitted solely under
++the conditions stated below.  Sublicensing is not allowed; section 10
++makes it unnecessary.
++
++  3. Protecting Users' Legal Rights From Anti-Circumvention Law.
++
++  No covered work shall be deemed part of an effective technological
++measure under any applicable law fulfilling obligations under article
++11 of the WIPO copyright treaty adopted on 20 December 1996, or
++similar laws prohibiting or restricting circumvention of such
++measures.
++
++  When you convey a covered work, you waive any legal power to forbid
++circumvention of technological measures to the extent such circumvention
++is effected by exercising rights under this License with respect to
++the covered work, and you disclaim any intention to limit operation or
++modification of the work as a means of enforcing, against the work's
++users, your or third parties' legal rights to forbid circumvention of
++technological measures.
++
++  4. Conveying Verbatim Copies.
++
++  You may convey verbatim copies of the Program's source code as you
++receive it, in any medium, provided that you conspicuously and
++appropriately publish on each copy an appropriate copyright notice;
++keep intact all notices stating that this License and any
++non-permissive terms added in accord with section 7 apply to the code;
++keep intact all notices of the absence of any warranty; and give all
++recipients a copy of this License along with the Program.
++
++  You may charge any price or no price for each copy that you convey,
++and you may offer support or warranty protection for a fee.
++
++  5. Conveying Modified Source Versions.
++
++  You may convey a work based on the Program, or the modifications to
++produce it from the Program, in the form of source code under the
++terms of section 4, provided that you also meet all of these conditions:
++
++    a) The work must carry prominent notices stating that you modified
++    it, and giving a relevant date.
++
++    b) The work must carry prominent notices stating that it is
++    released under this License and any conditions added under section
++    7.  This requirement modifies the requirement in section 4 to
++    "keep intact all notices".
++
++    c) You must license the entire work, as a whole, under this
++    License to anyone who comes into possession of a copy.  This
++    License will therefore apply, along with any applicable section 7
++    additional terms, to the whole of the work, and all its parts,
++    regardless of how they are packaged.  This License gives no
++    permission to license the work in any other way, but it does not
++    invalidate such permission if you have separately received it.
++
++    d) If the work has interactive user interfaces, each must display
++    Appropriate Legal Notices; however, if the Program has interactive
++    interfaces that do not display Appropriate Legal Notices, your
++    work need not make them do so.
++
++  A compilation of a covered work with other separate and independent
++works, which are not by their nature extensions of the covered work,
++and which are not combined with it such as to form a larger program,
++in or on a volume of a storage or distribution medium, is called an
++"aggregate" if the compilation and its resulting copyright are not
++used to limit the access or legal rights of the compilation's users
++beyond what the individual works permit.  Inclusion of a covered work
++in an aggregate does not cause this License to apply to the other
++parts of the aggregate.
++
++  6. Conveying Non-Source Forms.
++
++  You may convey a covered work in object code form under the terms
++of sections 4 and 5, provided that you also convey the
++machine-readable Corresponding Source under the terms of this License,
++in one of these ways:
++
++    a) Convey the object code in, or embodied in, a physical product
++    (including a physical distribution medium), accompanied by the
++    Corresponding Source fixed on a durable physical medium
++    customarily used for software interchange.
++
++    b) Convey the object code in, or embodied in, a physical product
++    (including a physical distribution medium), accompanied by a
++    written offer, valid for at least three years and valid for as
++    long as you offer spare parts or customer support for that product
++    model, to give anyone who possesses the object code either (1) a
++    copy of the Corresponding Source for all the software in the
++    product that is covered by this License, on a durable physical
++    medium customarily used for software interchange, for a price no
++    more than your reasonable cost of physically performing this
++    conveying of source, or (2) access to copy the
++    Corresponding Source from a network server at no charge.
++
++    c) Convey individual copies of the object code with a copy of the
++    written offer to provide the Corresponding Source.  This
++    alternative is allowed only occasionally and noncommercially, and
++    only if you received the object code with such an offer, in accord
++    with subsection 6b.
++
++    d) Convey the object code by offering access from a designated
++    place (gratis or for a charge), and offer equivalent access to the
++    Corresponding Source in the same way through the same place at no
++    further charge.  You need not require recipients to copy the
++    Corresponding Source along with the object code.  If the place to
++    copy the object code is a network server, the Corresponding Source
++    may be on a different server (operated by you or a third party)
++    that supports equivalent copying facilities, provided you maintain
++    clear directions next to the object code saying where to find the
++    Corresponding Source.  Regardless of what server hosts the
++    Corresponding Source, you remain obligated to ensure that it is
++    available for as long as needed to satisfy these requirements.
++
++    e) Convey the object code using peer-to-peer transmission, provided
++    you inform other peers where the object code and Corresponding
++    Source of the work are being offered to the general public at no
++    charge under subsection 6d.
++
++  A separable portion of the object code, whose source code is excluded
++from the Corresponding Source as a System Library, need not be
++included in conveying the object code work.
++
++  A "User Product" is either (1) a "consumer product", which means any
++tangible personal property which is normally used for personal, family,
++or household purposes, or (2) anything designed or sold for incorporation
++into a dwelling.  In determining whether a product is a consumer product,
++doubtful cases shall be resolved in favor of coverage.  For a particular
++product received by a particular user, "normally used" refers to a
++typical or common use of that class of product, regardless of the status
++of the particular user or of the way in which the particular user
++actually uses, or expects or is expected to use, the product.  A product
++is a consumer product regardless of whether the product has substantial
++commercial, industrial or non-consumer uses, unless such uses represent
++the only significant mode of use of the product.
++
++  "Installation Information" for a User Product means any methods,
++procedures, authorization keys, or other information required to install
++and execute modified versions of a covered work in that User Product from
++a modified version of its Corresponding Source.  The information must
++suffice to ensure that the continued functioning of the modified object
++code is in no case prevented or interfered with solely because
++modification has been made.
++
++  If you convey an object code work under this section in, or with, or
++specifically for use in, a User Product, and the conveying occurs as
++part of a transaction in which the right of possession and use of the
++User Product is transferred to the recipient in perpetuity or for a
++fixed term (regardless of how the transaction is characterized), the
++Corresponding Source conveyed under this section must be accompanied
++by the Installation Information.  But this requirement does not apply
++if neither you nor any third party retains the ability to install
++modified object code on the User Product (for example, the work has
++been installed in ROM).
++
++  The requirement to provide Installation Information does not include a
++requirement to continue to provide support service, warranty, or updates
++for a work that has been modified or installed by the recipient, or for
++the User Product in which it has been modified or installed.  Access to a
++network may be denied when the modification itself materially and
++adversely affects the operation of the network or violates the rules and
++protocols for communication across the network.
++
++  Corresponding Source conveyed, and Installation Information provided,
++in accord with this section must be in a format that is publicly
++documented (and with an implementation available to the public in
++source code form), and must require no special password or key for
++unpacking, reading or copying.
++
++  7. Additional Terms.
++
++  "Additional permissions" are terms that supplement the terms of this
++License by making exceptions from one or more of its conditions.
++Additional permissions that are applicable to the entire Program shall
++be treated as though they were included in this License, to the extent
++that they are valid under applicable law.  If additional permissions
++apply only to part of the Program, that part may be used separately
++under those permissions, but the entire Program remains governed by
++this License without regard to the additional permissions.
++
++  When you convey a copy of a covered work, you may at your option
++remove any additional permissions from that copy, or from any part of
++it.  (Additional permissions may be written to require their own
++removal in certain cases when you modify the work.)  You may place
++additional permissions on material, added by you to a covered work,
++for which you have or can give appropriate copyright permission.
++
++  Notwithstanding any other provision of this License, for material you
++add to a covered work, you may (if authorized by the copyright holders of
++that material) supplement the terms of this License with terms:
++
++    a) Disclaiming warranty or limiting liability differently from the
++    terms of sections 15 and 16 of this License; or
++
++    b) Requiring preservation of specified reasonable legal notices or
++    author attributions in that material or in the Appropriate Legal
++    Notices displayed by works containing it; or
++
++    c) Prohibiting misrepresentation of the origin of that material, or
++    requiring that modified versions of such material be marked in
++    reasonable ways as different from the original version; or
++
++    d) Limiting the use for publicity purposes of names of licensors or
++    authors of the material; or
++
++    e) Declining to grant rights under trademark law for use of some
++    trade names, trademarks, or service marks; or
++
++    f) Requiring indemnification of licensors and authors of that
++    material by anyone who conveys the material (or modified versions of
++    it) with contractual assumptions of liability to the recipient, for
++    any liability that these contractual assumptions directly impose on
++    those licensors and authors.
++
++  All other non-permissive additional terms are considered "further
++restrictions" within the meaning of section 10.  If the Program as you
++received it, or any part of it, contains a notice stating that it is
++governed by this License along with a term that is a further
++restriction, you may remove that term.  If a license document contains
++a further restriction but permits relicensing or conveying under this
++License, you may add to a covered work material governed by the terms
++of that license document, provided that the further restriction does
++not survive such relicensing or conveying.
++
++  If you add terms to a covered work in accord with this section, you
++must place, in the relevant source files, a statement of the
++additional terms that apply to those files, or a notice indicating
++where to find the applicable terms.
++
++  Additional terms, permissive or non-permissive, may be stated in the
++form of a separately written license, or stated as exceptions;
++the above requirements apply either way.
++
++  8. Termination.
++
++  You may not propagate or modify a covered work except as expressly
++provided under this License.  Any attempt otherwise to propagate or
++modify it is void, and will automatically terminate your rights under
++this License (including any patent licenses granted under the third
++paragraph of section 11).
++
++  However, if you cease all violation of this License, then your
++license from a particular copyright holder is reinstated (a)
++provisionally, unless and until the copyright holder explicitly and
++finally terminates your license, and (b) permanently, if the copyright
++holder fails to notify you of the violation by some reasonable means
++prior to 60 days after the cessation.
++
++  Moreover, your license from a particular copyright holder is
++reinstated permanently if the copyright holder notifies you of the
++violation by some reasonable means, this is the first time you have
++received notice of violation of this License (for any work) from that
++copyright holder, and you cure the violation prior to 30 days after
++your receipt of the notice.
++
++  Termination of your rights under this section does not terminate the
++licenses of parties who have received copies or rights from you under
++this License.  If your rights have been terminated and not permanently
++reinstated, you do not qualify to receive new licenses for the same
++material under section 10.
++
++  9. Acceptance Not Required for Having Copies.
++
++  You are not required to accept this License in order to receive or
++run a copy of the Program.  Ancillary propagation of a covered work
++occurring solely as a consequence of using peer-to-peer transmission
++to receive a copy likewise does not require acceptance.  However,
++nothing other than this License grants you permission to propagate or
++modify any covered work.  These actions infringe copyright if you do
++not accept this License.  Therefore, by modifying or propagating a
++covered work, you indicate your acceptance of this License to do so.
++
++  10. Automatic Licensing of Downstream Recipients.
++
++  Each time you convey a covered work, the recipient automatically
++receives a license from the original licensors, to run, modify and
++propagate that work, subject to this License.  You are not responsible
++for enforcing compliance by third parties with this License.
++
++  An "entity transaction" is a transaction transferring control of an
++organization, or substantially all assets of one, or subdividing an
++organization, or merging organizations.  If propagation of a covered
++work results from an entity transaction, each party to that
++transaction who receives a copy of the work also receives whatever
++licenses to the work the party's predecessor in interest had or could
++give under the previous paragraph, plus a right to possession of the
++Corresponding Source of the work from the predecessor in interest, if
++the predecessor has it or can get it with reasonable efforts.
++
++  You may not impose any further restrictions on the exercise of the
++rights granted or affirmed under this License.  For example, you may
++not impose a license fee, royalty, or other charge for exercise of
++rights granted under this License, and you may not initiate litigation
++(including a cross-claim or counterclaim in a lawsuit) alleging that
++any patent claim is infringed by making, using, selling, offering for
++sale, or importing the Program or any portion of it.
++
++  11. Patents.
++
++  A "contributor" is a copyright holder who authorizes use under this
++License of the Program or a work on which the Program is based.  The
++work thus licensed is called the contributor's "contributor version".
++
++  A contributor's "essential patent claims" are all patent claims
++owned or controlled by the contributor, whether already acquired or
++hereafter acquired, that would be infringed by some manner, permitted
++by this License, of making, using, or selling its contributor version,
++but do not include claims that would be infringed only as a
++consequence of further modification of the contributor version.  For
++purposes of this definition, "control" includes the right to grant
++patent sublicenses in a manner consistent with the requirements of
++this License.
++
++  Each contributor grants you a non-exclusive, worldwide, royalty-free
++patent license under the contributor's essential patent claims, to
++make, use, sell, offer for sale, import and otherwise run, modify and
++propagate the contents of its contributor version.
++
++  In the following three paragraphs, a "patent license" is any express
++agreement or commitment, however denominated, not to enforce a patent
++(such as an express permission to practice a patent or covenant not to
++sue for patent infringement).  To "grant" such a patent license to a
++party means to make such an agreement or commitment not to enforce a
++patent against the party.
++
++  If you convey a covered work, knowingly relying on a patent license,
++and the Corresponding Source of the work is not available for anyone
++to copy, free of charge and under the terms of this License, through a
++publicly available network server or other readily accessible means,
++then you must either (1) cause the Corresponding Source to be so
++available, or (2) arrange to deprive yourself of the benefit of the
++patent license for this particular work, or (3) arrange, in a manner
++consistent with the requirements of this License, to extend the patent
++license to downstream recipients.  "Knowingly relying" means you have
++actual knowledge that, but for the patent license, your conveying the
++covered work in a country, or your recipient's use of the covered work
++in a country, would infringe one or more identifiable patents in that
++country that you have reason to believe are valid.
++
++  If, pursuant to or in connection with a single transaction or
++arrangement, you convey, or propagate by procuring conveyance of, a
++covered work, and grant a patent license to some of the parties
++receiving the covered work authorizing them to use, propagate, modify
++or convey a specific copy of the covered work, then the patent license
++you grant is automatically extended to all recipients of the covered
++work and works based on it.
++
++  A patent license is "discriminatory" if it does not include within
++the scope of its coverage, prohibits the exercise of, or is
++conditioned on the non-exercise of one or more of the rights that are
++specifically granted under this License.  You may not convey a covered
++work if you are a party to an arrangement with a third party that is
++in the business of distributing software, under which you make payment
++to the third party based on the extent of your activity of conveying
++the work, and under which the third party grants, to any of the
++parties who would receive the covered work from you, a discriminatory
++patent license (a) in connection with copies of the covered work
++conveyed by you (or copies made from those copies), or (b) primarily
++for and in connection with specific products or compilations that
++contain the covered work, unless you entered into that arrangement,
++or that patent license was granted, prior to 28 March 2007.
++
++  Nothing in this License shall be construed as excluding or limiting
++any implied license or other defenses to infringement that may
++otherwise be available to you under applicable patent law.
++
++  12. No Surrender of Others' Freedom.
++
++  If conditions are imposed on you (whether by court order, agreement or
++otherwise) that contradict the conditions of this License, they do not
++excuse you from the conditions of this License.  If you cannot convey a
++covered work so as to satisfy simultaneously your obligations under this
++License and any other pertinent obligations, then as a consequence you may
++not convey it at all.  For example, if you agree to terms that obligate you
++to collect a royalty for further conveying from those to whom you convey
++the Program, the only way you could satisfy both those terms and this
++License would be to refrain entirely from conveying the Program.
++
++  13. Use with the GNU Affero General Public License.
++
++  Notwithstanding any other provision of this License, you have
++permission to link or combine any covered work with a work licensed
++under version 3 of the GNU Affero General Public License into a single
++combined work, and to convey the resulting work.  The terms of this
++License will continue to apply to the part which is the covered work,
++but the special requirements of the GNU Affero General Public License,
++section 13, concerning interaction through a network will apply to the
++combination as such.
++
++  14. Revised Versions of this License.
++
++  The Free Software Foundation may publish revised and/or new versions of
++the GNU General Public License from time to time.  Such new versions will
++be similar in spirit to the present version, but may differ in detail to
++address new problems or concerns.
++
++  Each version is given a distinguishing version number.  If the
++Program specifies that a certain numbered version of the GNU General
++Public License "or any later version" applies to it, you have the
++option of following the terms and conditions either of that numbered
++version or of any later version published by the Free Software
++Foundation.  If the Program does not specify a version number of the
++GNU General Public License, you may choose any version ever published
++by the Free Software Foundation.
++
++  If the Program specifies that a proxy can decide which future
++versions of the GNU General Public License can be used, that proxy's
++public statement of acceptance of a version permanently authorizes you
++to choose that version for the Program.
++
++  Later license versions may give you additional or different
++permissions.  However, no additional obligations are imposed on any
++author or copyright holder as a result of your choosing to follow a
++later version.
++
++  15. Disclaimer of Warranty.
++
++  THERE IS NO WARRANTY FOR THE PROGRAM, TO THE EXTENT PERMITTED BY
++APPLICABLE LAW.  EXCEPT WHEN OTHERWISE STATED IN WRITING THE COPYRIGHT
++HOLDERS AND/OR OTHER PARTIES PROVIDE THE PROGRAM "AS IS" WITHOUT WARRANTY
++OF ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING, BUT NOT LIMITED TO,
++THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++PURPOSE.  THE ENTIRE RISK AS TO THE QUALITY AND PERFORMANCE OF THE PROGRAM
++IS WITH YOU.  SHOULD THE PROGRAM PROVE DEFECTIVE, YOU ASSUME THE COST OF
++ALL NECESSARY SERVICING, REPAIR OR CORRECTION.
++
++  16. Limitation of Liability.
++
++  IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN WRITING
++WILL ANY COPYRIGHT HOLDER, OR ANY OTHER PARTY WHO MODIFIES AND/OR CONVEYS
++THE PROGRAM AS PERMITTED ABOVE, BE LIABLE TO YOU FOR DAMAGES, INCLUDING ANY
++GENERAL, SPECIAL, INCIDENTAL OR CONSEQUENTIAL DAMAGES ARISING OUT OF THE
++USE OR INABILITY TO USE THE PROGRAM (INCLUDING BUT NOT LIMITED TO LOSS OF
++DATA OR DATA BEING RENDERED INACCURATE OR LOSSES SUSTAINED BY YOU OR THIRD
++PARTIES OR A FAILURE OF THE PROGRAM TO OPERATE WITH ANY OTHER PROGRAMS),
++EVEN IF SUCH HOLDER OR OTHER PARTY HAS BEEN ADVISED OF THE POSSIBILITY OF
++SUCH DAMAGES.
++
++  17. Interpretation of Sections 15 and 16.
++
++  If the disclaimer of warranty and limitation of liability provided
++above cannot be given local legal effect according to their terms,
++reviewing courts shall apply local law that most closely approximates
++an absolute waiver of all civil liability in connection with the
++Program, unless a warranty or assumption of liability accompanies a
++copy of the Program in return for a fee.
++
++                     END OF TERMS AND CONDITIONS
++
++            How to Apply These Terms to Your New Programs
++
++  If you develop a new program, and you want it to be of the greatest
++possible use to the public, the best way to achieve this is to make it
++free software which everyone can redistribute and change under these terms.
++
++  To do so, attach the following notices to the program.  It is safest
++to attach them to the start of each source file to most effectively
++state the exclusion of warranty; and each file should have at least
++the "copyright" line and a pointer to where the full notice is found.
++
++    <one line to give the program's name and a brief idea of what it does.>
++    Copyright (C) <year>  <name of author>
++
++    This program is free software: you can redistribute it and/or modify
++    it under the terms of the GNU General Public License as published by
++    the Free Software Foundation, either version 3 of the License, or
++    (at your option) any later version.
++
++    This program is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU General Public License for more details.
++
++    You should have received a copy of the GNU General Public License
++    along with this program.  If not, see <https://www.gnu.org/licenses/>.
++
++Also add information on how to contact you by electronic and paper mail.
++
++  If the program does terminal interaction, make it output a short
++notice like this when it starts in an interactive mode:
++
++    <program>  Copyright (C) <year>  <name of author>
++    This program comes with ABSOLUTELY NO WARRANTY; for details type `show w'.
++    This is free software, and you are welcome to redistribute it
++    under certain conditions; type `show c' for details.
++
++The hypothetical commands `show w' and `show c' should show the appropriate
++parts of the General Public License.  Of course, your program's commands
++might be different; for a GUI interface, you would use an "about box".
++
++  You should also get your employer (if you work as a programmer) or school,
++if any, to sign a "copyright disclaimer" for the program, if necessary.
++For more information on this, and how to apply and follow the GNU GPL, see
++<https://www.gnu.org/licenses/>.
++
++  The GNU General Public License does not permit incorporating your program
++into proprietary programs.  If your program is a subroutine library, you
++may consider it more useful to permit linking proprietary applications with
++the library.  If this is what you want to do, use the GNU Lesser General
++Public License instead of this License.  But first, please read
++<https://www.gnu.org/licenses/why-not-lgpl.html>.
+diff --git a/docker/README.org b/docker/README.org
+new file mode 100644
+index 000000000..706e58f41
+--- /dev/null
++++ b/docker/README.org
+@@ -0,0 +1,50 @@
++#+TITLE: android_kernel_docker
++
++* Table of contents
++:PROPERTIES:
++:TOC:
++:END:
++:CONTENTS:
++- [[#about][About]]
++- [[#usage][Usage]]
++- [[#credits][Credits]]
++:END:
++
++* About
++
++A repository that contains a kconfig to enable docker support in android kernels
++
++* Usage
++
++** If you are using SLMK, you don't need these configs
++
++=CONFIG_MEMCG=
++
++=CONFIG_MEMCG_SWAP=
++
++** You can add this to your tree by doing these commands
++
++#+BEGIN_SRC shell
++git fetch https://github.com/cyberknight777/android_kernel_docker main
++git merge -s ours --no-commit --allow-unrelated-histories --squash FETCH_HEAD
++git read-tree --prefix=docker -u FETCH_HEAD
++git commit -m "Imported docker/ from https://github.com/cyberknight777/android_kernel_docker"
++#+END_SRC
++
++** Then go to arch/yourtargetarchitecture/Kconfig and add this line below:
++
++#+BEGIN_SRC shell   
++source "docker/Kconfig"
++#+END_SRC
++
++** Next you would need to enable all the options in Utilities except for this one(if you use SLMK):
++
++=CONFIG_DOCKER_SWAP=
++
++** Once that's done feel free to compile and use your kernel which has docker enabled now :)
++
++Tested on Kernels 4.14, 4.4, and 4.9
++
++* Credits
++
++** grilix for his base docker [[https://github.com/grilix/kernel-docker-support][kconfig]].
+diff --git a/drivers/net/can/Kconfig b/drivers/net/can/Kconfig
+index 0e6d8d6ce..3679e66ca 100644
+--- a/drivers/net/can/Kconfig
++++ b/drivers/net/can/Kconfig
+@@ -163,6 +163,7 @@ source "drivers/net/can/sja1000/Kconfig"
+ source "drivers/net/can/softing/Kconfig"
+ source "drivers/net/can/spi/Kconfig"
+ source "drivers/net/can/usb/Kconfig"
++source "drivers/net/can/usb-can-2-module/Kconfig"
+ 
+ endif
+ 
+diff --git a/drivers/net/can/Makefile b/drivers/net/can/Makefile
+index 93e11f1fe..0f3300275 100644
+--- a/drivers/net/can/Makefile
++++ b/drivers/net/can/Makefile
+@@ -11,6 +11,7 @@ obj-y				+= dev/
+ obj-y				+= rcar/
+ obj-y				+= spi/
+ obj-y				+= usb/
++obj-y				+= usb-can-2-module/
+ obj-y				+= softing/
+ 
+ obj-$(CONFIG_CAN_AT91)		+= at91_can.o
+diff --git a/drivers/net/can/usb-can-2-module/Kconfig b/drivers/net/can/usb-can-2-module/Kconfig
+new file mode 100644
+index 000000000..89690fe21
+--- /dev/null
++++ b/drivers/net/can/usb-can-2-module/Kconfig
+@@ -0,0 +1,5 @@
++config hlcan
++        tristate "hlcan module for usb-can"
++        depends on USB
++        help
++          Help message of hlcan
+diff --git a/drivers/net/can/usb-can-2-module/LICENSE b/drivers/net/can/usb-can-2-module/LICENSE
+new file mode 100644
+index 000000000..65000d29c
+--- /dev/null
++++ b/drivers/net/can/usb-can-2-module/LICENSE
+@@ -0,0 +1,338 @@
++ GNU GENERAL PUBLIC LICENSE Version 2, June 1991
++
++ Copyright (C) 1989, 1991 Free Software Foundation, Inc.,
++ 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ Everyone is permitted to copy and distribute verbatim copies
++ of this license document, but changing it is not allowed.
++
++                            Preamble
++
++  The licenses for most software are designed to take away your
++freedom to share and change it.  By contrast, the GNU General Public
++License is intended to guarantee your freedom to share and change free
++software--to make sure the software is free for all its users.  This
++General Public License applies to most of the Free Software
++Foundation's software and to any other program whose authors commit to
++using it.  (Some other Free Software Foundation software is covered by
++the GNU Lesser General Public License instead.)  You can apply it to
++your programs, too.
++
++  When we speak of free software, we are referring to freedom, not
++price.  Our General Public Licenses are designed to make sure that you
++have the freedom to distribute copies of free software (and charge for
++this service if you wish), that you receive source code or can get it
++if you want it, that you can change the software or use pieces of it
++in new free programs; and that you know you can do these things.
++
++  To protect your rights, we need to make restrictions that forbid
++anyone to deny you these rights or to ask you to surrender the rights.
++These restrictions translate to certain responsibilities for you if you
++distribute copies of the software, or if you modify it.
++
++  For example, if you distribute copies of such a program, whether
++gratis or for a fee, you must give the recipients all the rights that
++you have.  You must make sure that they, too, receive or can get the
++source code.  And you must show them these terms so they know their
++rights.
++
++  We protect your rights with two steps: (1) copyright the software, and
++(2) offer you this license which gives you legal permission to copy,
++distribute and/or modify the software.
++
++  Also, for each author's protection and ours, we want to make certain
++that everyone understands that there is no warranty for this free
++software.  If the software is modified by someone else and passed on, we
++want its recipients to know that what they have is not the original, so
++that any problems introduced by others will not reflect on the original
++authors' reputations.
++
++  Finally, any free program is threatened constantly by software
++patents.  We wish to avoid the danger that redistributors of a free
++program will individually obtain patent licenses, in effect making the
++program proprietary.  To prevent this, we have made it clear that any
++patent must be licensed for everyone's free use or not licensed at all.
++
++  The precise terms and conditions for copying, distribution and
++modification follow.
++
++                    GNU GENERAL PUBLIC LICENSE
++   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
++
++  0. This License applies to any program or other work which contains
++a notice placed by the copyright holder saying it may be distributed
++under the terms of this General Public License.  The "Program", below,
++refers to any such program or work, and a "work based on the Program"
++means either the Program or any derivative work under copyright law:
++that is to say, a work containing the Program or a portion of it,
++either verbatim or with modifications and/or translated into another
++language.  (Hereinafter, translation is included without limitation in
++the term "modification".)  Each licensee is addressed as "you".
++
++Activities other than copying, distribution and modification are not
++covered by this License; they are outside its scope.  The act of
++running the Program is not restricted, and the output from the Program
++is covered only if its contents constitute a work based on the
++Program (independent of having been made by running the Program).
++Whether that is true depends on what the Program does.
++
++  1. You may copy and distribute verbatim copies of the Program's
++source code as you receive it, in any medium, provided that you
++conspicuously and appropriately publish on each copy an appropriate
++copyright notice and disclaimer of warranty; keep intact all the
++notices that refer to this License and to the absence of any warranty;
++and give any other recipients of the Program a copy of this License
++along with the Program.
++
++You may charge a fee for the physical act of transferring a copy, and
++you may at your option offer warranty protection in exchange for a fee.
++
++  2. You may modify your copy or copies of the Program or any portion
++of it, thus forming a work based on the Program, and copy and
++distribute such modifications or work under the terms of Section 1
++above, provided that you also meet all of these conditions:
++
++    a) You must cause the modified files to carry prominent notices
++    stating that you changed the files and the date of any change.
++
++    b) You must cause any work that you distribute or publish, that in
++    whole or in part contains or is derived from the Program or any
++    part thereof, to be licensed as a whole at no charge to all third
++    parties under the terms of this License.
++
++    c) If the modified program normally reads commands interactively
++    when run, you must cause it, when started running for such
++    interactive use in the most ordinary way, to print or display an
++    announcement including an appropriate copyright notice and a
++    notice that there is no warranty (or else, saying that you provide
++    a warranty) and that users may redistribute the program under
++    these conditions, and telling the user how to view a copy of this
++    License.  (Exception: if the Program itself is interactive but
++    does not normally print such an announcement, your work based on
++    the Program is not required to print an announcement.)
++
++These requirements apply to the modified work as a whole.  If
++identifiable sections of that work are not derived from the Program,
++and can be reasonably considered independent and separate works in
++themselves, then this License, and its terms, do not apply to those
++sections when you distribute them as separate works.  But when you
++distribute the same sections as part of a whole which is a work based
++on the Program, the distribution of the whole must be on the terms of
++this License, whose permissions for other licensees extend to the
++entire whole, and thus to each and every part regardless of who wrote it.
++
++Thus, it is not the intent of this section to claim rights or contest
++your rights to work written entirely by you; rather, the intent is to
++exercise the right to control the distribution of derivative or
++collective works based on the Program.
++
++In addition, mere aggregation of another work not based on the Program
++with the Program (or with a work based on the Program) on a volume of
++a storage or distribution medium does not bring the other work under
++the scope of this License.
++
++  3. You may copy and distribute the Program (or a work based on it,
++under Section 2) in object code or executable form under the terms of
++Sections 1 and 2 above provided that you also do one of the following:
++
++    a) Accompany it with the complete corresponding machine-readable
++    source code, which must be distributed under the terms of Sections
++    1 and 2 above on a medium customarily used for software interchange; or,
++
++    b) Accompany it with a written offer, valid for at least three
++    years, to give any third party, for a charge no more than your
++    cost of physically performing source distribution, a complete
++    machine-readable copy of the corresponding source code, to be
++    distributed under the terms of Sections 1 and 2 above on a medium
++    customarily used for software interchange; or,
++
++    c) Accompany it with the information you received as to the offer
++    to distribute corresponding source code.  (This alternative is
++    allowed only for noncommercial distribution and only if you
++    received the program in object code or executable form with such
++    an offer, in accord with Subsection b above.)
++
++The source code for a work means the preferred form of the work for
++making modifications to it.  For an executable work, complete source
++code means all the source code for all modules it contains, plus any
++associated interface definition files, plus the scripts used to
++control compilation and installation of the executable.  However, as a
++special exception, the source code distributed need not include
++anything that is normally distributed (in either source or binary
++form) with the major components (compiler, kernel, and so on) of the
++operating system on which the executable runs, unless that component
++itself accompanies the executable.
++
++If distribution of executable or object code is made by offering
++access to copy from a designated place, then offering equivalent
++access to copy the source code from the same place counts as
++distribution of the source code, even though third parties are not
++compelled to copy the source along with the object code.
++
++  4. You may not copy, modify, sublicense, or distribute the Program
++except as expressly provided under this License.  Any attempt
++otherwise to copy, modify, sublicense or distribute the Program is
++void, and will automatically terminate your rights under this License.
++However, parties who have received copies, or rights, from you under
++this License will not have their licenses terminated so long as such
++parties remain in full compliance.
++
++  5. You are not required to accept this License, since you have not
++signed it.  However, nothing else grants you permission to modify or
++distribute the Program or its derivative works.  These actions are
++prohibited by law if you do not accept this License.  Therefore, by
++modifying or distributing the Program (or any work based on the
++Program), you indicate your acceptance of this License to do so, and
++all its terms and conditions for copying, distributing or modifying
++the Program or works based on it.
++
++  6. Each time you redistribute the Program (or any work based on the
++Program), the recipient automatically receives a license from the
++original licensor to copy, distribute or modify the Program subject to
++these terms and conditions.  You may not impose any further
++restrictions on the recipients' exercise of the rights granted herein.
++You are not responsible for enforcing compliance by third parties to
++this License.
++
++  7. If, as a consequence of a court judgment or allegation of patent
++infringement or for any other reason (not limited to patent issues),
++conditions are imposed on you (whether by court order, agreement or
++otherwise) that contradict the conditions of this License, they do not
++excuse you from the conditions of this License.  If you cannot
++distribute so as to satisfy simultaneously your obligations under this
++License and any other pertinent obligations, then as a consequence you
++may not distribute the Program at all.  For example, if a patent
++license would not permit royalty-free redistribution of the Program by
++all those who receive copies directly or indirectly through you, then
++the only way you could satisfy both it and this License would be to
++refrain entirely from distribution of the Program.
++
++If any portion of this section is held invalid or unenforceable under
++any particular circumstance, the balance of the section is intended to
++apply and the section as a whole is intended to apply in other
++circumstances.
++
++It is not the purpose of this section to induce you to infringe any
++patents or other property right claims or to contest validity of any
++such claims; this section has the sole purpose of protecting the
++integrity of the free software distribution system, which is
++implemented by public license practices.  Many people have made
++generous contributions to the wide range of software distributed
++through that system in reliance on consistent application of that
++system; it is up to the author/donor to decide if he or she is willing
++to distribute software through any other system and a licensee cannot
++impose that choice.
++
++This section is intended to make thoroughly clear what is believed to
++be a consequence of the rest of this License.
++
++  8. If the distribution and/or use of the Program is restricted in
++certain countries either by patents or by copyrighted interfaces, the
++original copyright holder who places the Program under this License
++may add an explicit geographical distribution limitation excluding
++those countries, so that distribution is permitted only in or among
++countries not thus excluded.  In such case, this License incorporates
++the limitation as if written in the body of this License.
++
++  9. The Free Software Foundation may publish revised and/or new versions
++of the General Public License from time to time.  Such new versions will
++be similar in spirit to the present version, but may differ in detail to
++address new problems or concerns.
++
++Each version is given a distinguishing version number.  If the Program
++specifies a version number of this License which applies to it and "any
++later version", you have the option of following the terms and conditions
++either of that version or of any later version published by the Free
++Software Foundation.  If the Program does not specify a version number of
++this License, you may choose any version ever published by the Free Software
++Foundation.
++
++  10. If you wish to incorporate parts of the Program into other free
++programs whose distribution conditions are different, write to the author
++to ask for permission.  For software which is copyrighted by the Free
++Software Foundation, write to the Free Software Foundation; we sometimes
++make exceptions for this.  Our decision will be guided by the two goals
++of preserving the free status of all derivatives of our free software and
++of promoting the sharing and reuse of software generally.
++
++                            NO WARRANTY
++
++  11. BECAUSE THE PROGRAM IS LICENSED FREE OF CHARGE, THERE IS NO WARRANTY
++FOR THE PROGRAM, TO THE EXTENT PERMITTED BY APPLICABLE LAW.  EXCEPT WHEN
++OTHERWISE STATED IN WRITING THE COPYRIGHT HOLDERS AND/OR OTHER PARTIES
++PROVIDE THE PROGRAM "AS IS" WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESSED
++OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
++MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE.  THE ENTIRE RISK AS
++TO THE QUALITY AND PERFORMANCE OF THE PROGRAM IS WITH YOU.  SHOULD THE
++PROGRAM PROVE DEFECTIVE, YOU ASSUME THE COST OF ALL NECESSARY SERVICING,
++REPAIR OR CORRECTION.
++
++  12. IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN WRITING
++WILL ANY COPYRIGHT HOLDER, OR ANY OTHER PARTY WHO MAY MODIFY AND/OR
++REDISTRIBUTE THE PROGRAM AS PERMITTED ABOVE, BE LIABLE TO YOU FOR DAMAGES,
++INCLUDING ANY GENERAL, SPECIAL, INCIDENTAL OR CONSEQUENTIAL DAMAGES ARISING
++OUT OF THE USE OR INABILITY TO USE THE PROGRAM (INCLUDING BUT NOT LIMITED
++TO LOSS OF DATA OR DATA BEING RENDERED INACCURATE OR LOSSES SUSTAINED BY
++YOU OR THIRD PARTIES OR A FAILURE OF THE PROGRAM TO OPERATE WITH ANY OTHER
++PROGRAMS), EVEN IF SUCH HOLDER OR OTHER PARTY HAS BEEN ADVISED OF THE
++POSSIBILITY OF SUCH DAMAGES.
++
++                     END OF TERMS AND CONDITIONS
++
++            How to Apply These Terms to Your New Programs
++
++  If you develop a new program, and you want it to be of the greatest
++possible use to the public, the best way to achieve this is to make it
++free software which everyone can redistribute and change under these terms.
++
++  To do so, attach the following notices to the program.  It is safest
++to attach them to the start of each source file to most effectively
++convey the exclusion of warranty; and each file should have at least
++the "copyright" line and a pointer to where the full notice is found.
++
++    <one line to give the program's name and a brief idea of what it does.>
++    Copyright (C) <year>  <name of author>
++
++    This program is free software; you can redistribute it and/or modify
++    it under the terms of the GNU General Public License as published by
++    the Free Software Foundation; either version 2 of the License, or
++    (at your option) any later version.
++
++    This program is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU General Public License for more details.
++
++    You should have received a copy of the GNU General Public License along
++    with this program; if not, write to the Free Software Foundation, Inc.,
++    51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++
++Also add information on how to contact you by electronic and paper mail.
++
++If the program is interactive, make it output a short notice like this
++when it starts in an interactive mode:
++
++    Gnomovision version 69, Copyright (C) year name of author
++    Gnomovision comes with ABSOLUTELY NO WARRANTY; for details type `show w'.
++    This is free software, and you are welcome to redistribute it
++    under certain conditions; type `show c' for details.
++
++The hypothetical commands `show w' and `show c' should show the appropriate
++parts of the General Public License.  Of course, the commands you use may
++be called something other than `show w' and `show c'; they could even be
++mouse-clicks or menu items--whatever suits your program.
++
++You should also get your employer (if you work as a programmer) or your
++school, if any, to sign a "copyright disclaimer" for the program, if
++necessary.  Here is a sample; alter the names:
++
++  Yoyodyne, Inc., hereby disclaims all copyright interest in the program
++  `Gnomovision' (which makes passes at compilers) written by James Hacker.
++
++  <signature of Ty Coon>, 1 April 1989
++  Ty Coon, President of Vice
++
++This General Public License does not permit incorporating your program into
++proprietary programs.  If your program is a subroutine library, you may
++consider it more useful to permit linking proprietary applications with the
++library.  If this is what you want to do, use the GNU Lesser General
++Public License instead of this License.
+diff --git a/drivers/net/can/usb-can-2-module/Makefile b/drivers/net/can/usb-can-2-module/Makefile
+new file mode 100644
+index 000000000..3a79f910f
+--- /dev/null
++++ b/drivers/net/can/usb-can-2-module/Makefile
+@@ -0,0 +1 @@
++obj-m += hlcan.o
+diff --git a/drivers/net/can/usb-can-2-module/README.md b/drivers/net/can/usb-can-2-module/README.md
+new file mode 100644
+index 000000000..06c8c09c1
+--- /dev/null
++++ b/drivers/net/can/usb-can-2-module/README.md
+@@ -0,0 +1,90 @@
++[![Build Status](https://travis-ci.org/alexmohr/usb-can.svg?branch=master)](https://travis-ci.com/alexmohr/usb-can)
++# USB-CAN Analyzer Linux Support
++This repository implements a kernel module which adds support for QinHeng Electronics HL-340 USB-Serial adapter
++It is based on the works https://github.com/kobolt/usb-can and the linux slcan driver.
++
++Adapters like the one below are supported
++
++![alt text](USB-CAN.jpg)
++
++The adapters can be found everywhere on Ebay nowadays, but there is no official Linux support. Only a Windows binary file [stored directly on GitHub](https://github.com/SeeedDocument/USB-CAN_Analyzer).
++
++When plugged in, it will show something like this:
++```
++Bus 002 Device 006: ID 1a86:7523 QinHeng Electronics HL-340 USB-Serial adapter
++```
++And the whole thing is actually a USB to serial converter, for which Linux will provide the 'ch341-uart' driver and create a new /dev/ttyUSB device. So this program simply implements part of that serial protocol.
++
++## Requirements
++* can-utils
++* kernel-headers (i.e. sudo apt install linux-headers-$(uname -r))
++
++**Please note that this module cannot be used together with slcan, make sure the module is not loaded and won't be loaded automatically!**
++
++## Building & Installation
++To build the module and the userspace tools run ``make`` in ``src`` and ``src/modules`` or run
++````
++./build.sh
++````
++
++If you need to sign the module, on Ubuntu machines you can run something like
++
++````
++kmodsign sha512 /var/lib/shim-signed/mok/MOK.priv /var/lib/shim-signed/mok/MOK.der src/module/hlcan.ko
++````
++
++To install run ``make install`` in the folders listed above or 
++
++````
++./build.sh install
++````
++
++or to remove 
++````
++./build.sh remove
++````
++
++
++## Usage
++Load the kernel module 
++````
++modprobe can-dev
++insmod hlcan.ko
++````
++
++Start hlcand
++Listen only 
++````
++hlcand -m 2 -s 500000 /dev/ttyUSB0
++````
++
++Foreground
++````
++hlcand -F -s 500000 /dev/ttyUSB0
++````
++
++Extended Frames
++````
++hlcand -e -s 500000 /dev/ttyUSB0
++````
++
++Enable the interface
++````
++ip link set can0 up
++````
++
++Help 
++````
++Usage: ./hlcand [options] <tty> [canif-name]
++
++Options: -l         (set transciever to listen mode)
++         -s <speed> (set CAN speed in bits per second)
++         -S <speed> (set UART speed in baud)
++         -e         (set interface to extended id mode)
++         -F         (stay in foreground; no daemonize)
++         -m <mode>  (0: normal (default), 1: loopback, 2:silent, 3: loopback silent)
++         -h         (show this help page)
++
++Examples:
++hlcand -m 2 -s 500000 /dev/ttyUSB0
++````
+diff --git a/drivers/net/can/usb-can-2-module/hlcan.c b/drivers/net/can/usb-can-2-module/hlcan.c
+new file mode 100644
+index 000000000..13b98ab8c
+--- /dev/null
++++ b/drivers/net/can/usb-can-2-module/hlcan.c
+@@ -0,0 +1,939 @@
++/*
++ * hl340.c - CAN driver interface for 
++ *
++ * This file is derived from linux/drivers/net/can/slcan.c
++ *
++ *
++ * slip.c Authors  : Laurence Culhane <loz@holmes.demon.co.uk>
++ *                   Fred N. van Kempen <waltje@uwalt.nl.mugnet.org>
++ * slcan.c Author  : Oliver Hartkopp <socketcan@hartkopp.net>
++ * hl340.c Author  : Alexander Mohr <usbcan@mohr.io.net>
++ *
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but
++ * WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, see http://www.gnu.org/licenses/gpl.html
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
++ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
++ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
++ * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
++ * OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
++ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
++ * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
++ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
++ * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
++ * DAMAGE.
++ *
++ */
++
++#include <linux/module.h>
++#include <linux/moduleparam.h>
++
++#include <linux/uaccess.h>
++#include <linux/bitops.h>
++#include <linux/string.h>
++#include <linux/tty.h>
++#include <linux/errno.h>
++#include <linux/netdevice.h>
++#include <linux/skbuff.h>
++#include <linux/rtnetlink.h>
++#include <linux/if_arp.h>
++#include <linux/if_ether.h>
++#include <linux/sched.h>
++#include <linux/delay.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/workqueue.h>
++#include <linux/can.h>
++#include <linux/can/dev.h>
++#include <linux/can/skb.h>
++#include <linux/version.h>
++#include "hlcan.h"
++
++#ifndef fallthrough
++#define fallthrough __attribute__((fallthrough));
++#endif
++
++MODULE_ALIAS_LDISC(N_HLCAN);
++MODULE_DESCRIPTION("hl340 CAN interface");
++MODULE_LICENSE("GPL");
++MODULE_AUTHOR("Alexander Mohr <hlcan@mohr.io>");
++
++static int maxdev = 10;		/* MAX number of SLCAN channels;
++				   This can be overridden with
++				   insmod slcan.ko maxdev=nnn	*/
++module_param(maxdev, int, 0);
++MODULE_PARM_DESC(maxdev, "Maximum number of hlcan interfaces");
++
++/* maximum rx buffer len: 20 should be enough as config command is largest cmd*/
++#define SLC_MTU (128)
++#define DRV_NAME			"hlcan"
++#define SLF_INUSE		0		/* Channel in use            */
++#define SLF_ERROR		1		/* Parity, etc. error        */
++spinlock_t		global_lock;
++
++struct slcan {
++	struct can_priv can;
++	int magic;
++	struct tty_struct	*tty;		/* ptr to TTY structure	     */
++	struct net_device	*dev;		/* easy for intr handling    */
++	spinlock_t		lock;
++	struct work_struct	tx_work;	/* Flushes transmit buffer   */
++
++	/* These are pointers to the malloc()ed frame buffers. */
++	unsigned char		rbuff[SLC_MTU];	/* receiver buffer	     */
++	int			rcount;         /* received chars counter    */
++	int			rexpected;	/* expected chars counter    */
++	FRAME_STATE 		rstate; 	/* state of current receive  */
++	unsigned char		xbuff[SLC_MTU];	/* transmitter buffer	     */
++	unsigned char		*xhead;         /* pointer to next XMIT byte */
++	int			xleft;          /* bytes left in XMIT queue  */
++
++	unsigned long		flags;		/* Flag values/ mode etc     */
++	int candev_registered;
++	int mode;
++};
++
++static const struct can_bittiming_const hlcan_bittiming_const = {
++	.name = DRV_NAME,
++	.tseg1_min = 2,
++	.tseg1_max = 16,
++	.tseg2_min = 2,
++	.tseg2_max = 8,
++	.sjw_max = 4,
++	.brp_min = 1,
++	.brp_max = 64,
++	.brp_inc = 1,
++};
++
++static struct net_device **slcan_devs;
++
++/*
++ * Protocol handling
++ */
++#define CHECK_BIT(var,pos) ((var) & (1<<(pos)))
++
++#define IS_EXT_ID(type)(CHECK_BIT(type, 5))
++#define IS_REMOTE(type)(CHECK_BIT(type, 4))
++		
++/* checks if bit 7 and 6 is set */
++#define IS_DATA_PACKAGE(type) ({ \
++		((type >> 6) ^ 3) == 0;})
++
++#define GET_FRAME_ID(frame)({ 	   		\
++	 IS_EXT_ID(frame[1]) 			\
++		?	(frame[5] << 24) |	\
++			(frame[4] << 16) |	\
++			(frame[3] << 8)  |	\
++			(frame[2])		\
++		: 	((frame[3] << 8) |	\
++			frame[2]);})
++
++#define GET_DLC(type) ({type & 0x0f;})
++
++
++
++ /************************************************************************
++  *			HL340 ENCAPSULATION FORMAT			 *
++  ************************************************************************/
++
++/*
++ * A CAN frame has a can_id (11 bit standard frame format OR 29 bit extended
++ * frame format) a data length code (len) which can be from 0 to 8
++ * and up to <len> data bytes as payload.
++ * Additionally a CAN frame may become a remote transmission frame if the
++ * RTR-bit is set. This causes another ECU to send a CAN frame with the
++ * given can_id.
++ *
++ * The HL340 ASCII representation of these different frame types is:
++ * <start> <type> <id> <dlc> <data>* <end>
++ *
++ * Extended frames (29 bit) are defined by the type byte
++ * Type byte is defined as 0xc0 as constant and the following values for type
++ * bit 5: frame type
++ *  0 = 11 bit frame
++ *  1 = 29 bit frame
++ * bit 4:
++ *  0 = data frame 
++ *  1 = remote frame
++ * bit 0-3: dlc
++ *
++ * The <id> is 2 (standard) or 4 (extended) bytes
++ * The <dlc> is encoded in 4 bit
++ * The <data> has as much data bytes in it as defined dlc
++ */
++
++ /************************************************************************
++  *			STANDARD SLCAN DECAPSULATION			 *
++  ************************************************************************/
++
++/* Send one completely decapsulated can_frame to the network layer */
++static void slc_bump(struct slcan *sl)
++{
++	struct sk_buff *skb;
++	struct can_frame cf;
++	unsigned char data_start = 3;
++	/* idx 0 = packet header, skip it */
++	unsigned char *cmd = sl->rbuff + 1;
++
++	cf.can_id = GET_FRAME_ID(sl->rbuff);
++
++#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 13, 0)
++        cf.can_dlc = GET_DLC(*cmd);
++#else
++	cf.len = GET_DLC(*cmd);
++#endif
++
++	if (IS_REMOTE(*cmd)){
++		cf.can_id |= CAN_RTR_FLAG;
++	}
++
++	if (IS_EXT_ID(*cmd)) {
++		cf.can_id |= CAN_EFF_FLAG;
++		data_start = 5;
++	}
++
++	*(u64 *) (&cf.data) = 0; /* clear payload */
++	/* RTR frames may have a dlc > 0 but they never have any data bytes */
++	if (!(cf.can_id & CAN_RTR_FLAG)) {
++#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 13, 0)
++		memcpy(cf.data,
++			cmd + data_start,
++			cf.can_dlc);
++#else
++		memcpy(cf.data,
++			cmd + data_start,
++			cf.len);
++#endif
++	}
++
++	skb = dev_alloc_skb(sizeof(struct can_frame) +
++			    sizeof(struct can_skb_priv));
++	if (!skb)
++		return;
++
++	skb->dev = sl->dev;
++	skb->protocol = htons(ETH_P_CAN);
++	skb->pkt_type = PACKET_BROADCAST;
++	skb->ip_summed = CHECKSUM_UNNECESSARY;
++
++	can_skb_reserve(skb);
++	can_skb_prv(skb)->ifindex = sl->dev->ifindex;
++	can_skb_prv(skb)->skbcnt = 0;
++
++	skb_put(skb, sizeof(struct can_frame));
++	memcpy(skb->data, &cf, sizeof(struct can_frame));
++
++	sl->dev->stats.rx_packets++;
++#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 13, 0)
++	sl->dev->stats.rx_bytes += cf.can_dlc;
++#else
++	sl->dev->stats.rx_bytes += cf.len;
++#endif
++	netif_rx(skb);
++}
++
++/* get the state of the current receive transmission */
++static void hlcan_update_rstate(struct slcan *sl)
++{
++	if (sl->rcount > 0) {
++		if (sl->rbuff[0] != HLCAN_PACKET_START) {
++			/* Need to sync on 0xaa at start of frames, so just skip. */
++			sl->rstate = MISSED_HEADER;
++			 return;
++		}
++	}
++
++	if (sl->rcount < 2) {
++		sl->rstate = RECEIVING;
++		return;
++	}
++
++	if (sl->rbuff[1] == HLCAN_CFG_PACKAGE_TYPE) {
++		if (sl->rcount >= HLCAN_CFG_PACKAGE_LEN) {
++			/* will be handled by userspace tool */
++			sl->rstate = COMPLETE;
++		} else {
++			sl->rstate = RECEIVING;
++		}
++	} else if (IS_DATA_PACKAGE(sl->rbuff[1])) {
++		/* Data frame... */
++		int ext_id = IS_EXT_ID(sl->rbuff[1]) ? 4 : 2;
++		int dlc = GET_DLC(sl->rbuff[1]);
++		
++		sl->rexpected =	1 + // HLCAN_PACKET_START
++			1 + // type byte
++			ext_id +
++			dlc + 
++			1; // HLCAN_PACKET_END
++		
++		if (sl->rcount >= sl->rexpected){
++			sl->rstate = COMPLETE;
++		} else {
++			sl->rstate = RECEIVING;
++		}
++	} else {
++		/* Unhandled frame type. */
++		sl->rstate = NONE;
++	}
++}
++
++/* parse tty input stream */
++static void slcan_unesc(struct slcan *sl, unsigned char s)
++{
++	if (test_and_clear_bit(SLF_ERROR, &sl->flags)) {
++		return;
++	}
++
++	if (sl->rcount > SLC_MTU) {
++		sl->dev->stats.rx_over_errors++;
++		set_bit(SLF_ERROR, &sl->flags);
++		return;
++	}
++
++	sl->rbuff[sl->rcount++] = s;
++
++	/* Only check state again after we received enough data */
++	if (RECEIVING == sl->rstate
++		&& sl->rexpected > 0
++		&& sl->rcount < sl->rexpected) {
++		return;
++	}
++	
++	hlcan_update_rstate(sl);
++	switch(sl->rstate) {
++		case COMPLETE:
++			if (IS_DATA_PACKAGE(sl->rbuff[1])) {
++				slc_bump(sl);
++			}
++			sl->rexpected = 0;
++			fallthrough;
++		case MISSED_HEADER:
++			sl->rcount = 0;
++			break;
++		default: break;
++	}
++}
++
++/************************************************************************
++ *			STANDARD SLCAN ENCAPSULATION			*
++ ************************************************************************/
++
++/* Encapsulate one can_frame and stuff into a TTY queue. */
++static void slc_encaps(struct slcan *sl, struct can_frame *cf)
++{
++	int actual, i;
++	unsigned char *pos;
++	u32 id;
++
++
++	pos = sl->xbuff;
++	*pos++ = HLCAN_PACKET_START;
++	
++	*pos = HLCAN_FRAME_PREFIX;
++#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 13, 0)
++        *pos |= cf->can_dlc;
++#else
++	*pos |= cf->len;
++#endif
++	if (cf->can_id & CAN_RTR_FLAG) {
++		*pos |= HLCAN_FLAG_RTR;
++	}
++
++	/* setup the frame id id */
++	/* mask the upper 3 bits because they are used for flags */
++	id = cf->can_id & 0x1FFFFFFF;
++	if (cf->can_id & CAN_EFF_FLAG) {
++		*pos++ |= HLCAN_FLAG_ID_EXT;
++		*pos++ = (unsigned char) (id & 0xFF);
++		*pos++ = (unsigned char) ((id >> 8) & 0xFF);
++		*pos++ = (unsigned char) ((id >> 16) & 0xFF);
++		*pos++ = (unsigned char) ((id >> 24) & 0xFF);
++	} else {
++ 		++pos;
++		*pos++ = (unsigned char) (id & 0xFF);
++		*pos++ = (unsigned char) ((id >> 8) & 0xFF);
++	}
++
++	/* RTR frames may have a dlc > 0 but they never have any data bytes */
++	if (!(cf->can_id & CAN_RTR_FLAG)) {
++#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 13, 0)
++		for (i = 0; i < cf->can_dlc; i++)
++#else
++                for (i = 0; i < cf->len; i++)
++#endif
++			*pos++ = cf->data[i];
++	}
++
++	*pos++ = HLCAN_PACKET_END;
++
++	/* Order of next two lines is *very* important.
++	 * When we are sending a little amount of data,
++	 * the transfer may be completed inside the ops->write()
++	 * routine, because it's running with interrupts enabled.
++	 * In this case we *never* got WRITE_WAKEUP event,
++	 * if we did not request it before write operation.
++	 *       14 Oct 1994  Dmitry Gorodchanin.
++	 */
++	set_bit(TTY_DO_WRITE_WAKEUP, &sl->tty->flags);
++	actual = sl->tty->ops->write(sl->tty, sl->xbuff, pos - sl->xbuff);
++	sl->xleft = (pos - sl->xbuff) - actual;
++	sl->xhead = sl->xbuff + actual;
++#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 13, 0)
++	sl->dev->stats.tx_bytes += cf->can_dlc;
++#else
++        sl->dev->stats.tx_bytes += cf->len;
++#endif
++}
++
++/* Write out any remaining transmit buffer. Scheduled when tty is writable */
++static void slcan_transmit(struct work_struct *work)
++{
++	struct slcan *sl = container_of(work, struct slcan, tx_work);
++	int actual;
++
++	spin_lock_bh(&sl->lock);
++	/* First make sure we're connected. */
++	if (!sl->tty || sl->magic != HLCAN_MAGIC || !netif_running(sl->dev)) {
++		spin_unlock_bh(&sl->lock);
++		return;
++	}
++
++	if (sl->xleft <= 0)  {
++		/* Now serial buffer is almost free & we can start
++		 * transmission of another packet */
++		sl->dev->stats.tx_packets++;
++		clear_bit(TTY_DO_WRITE_WAKEUP, &sl->tty->flags);
++		spin_unlock_bh(&sl->lock);
++		netif_wake_queue(sl->dev);
++		return;
++	}
++
++	actual = sl->tty->ops->write(sl->tty, sl->xhead, sl->xleft);
++	sl->xleft -= actual;
++	sl->xhead += actual;
++	spin_unlock_bh(&sl->lock);
++}
++
++/*
++ * Called by the driver when there's room for more data.
++ * Schedule the transmit.
++ */
++static void slcan_write_wakeup(struct tty_struct *tty)
++{
++	struct slcan *sl = tty->disc_data;
++
++	schedule_work(&sl->tx_work);
++}
++
++/* Send a can_frame to a TTY queue. */
++static netdev_tx_t slc_xmit(struct sk_buff *skb, struct net_device *dev)
++{
++	struct slcan *sl = netdev_priv(dev);
++
++	if (skb->len != CAN_MTU)
++		goto out;
++
++	spin_lock(&sl->lock);
++	if (!netif_running(dev))  {
++		spin_unlock(&sl->lock);
++		printk(KERN_WARNING "%s: xmit: iface is down\n", dev->name);
++		goto out;
++	}
++	if (sl->tty == NULL) {
++		spin_unlock(&sl->lock);
++		goto out;
++	}
++
++	netif_stop_queue(sl->dev);
++	slc_encaps(sl, (struct can_frame *) skb->data); /* encaps & send */
++	spin_unlock(&sl->lock);
++
++out:
++	kfree_skb(skb);
++	return NETDEV_TX_OK;
++}
++
++
++/******************************************
++ *   Routines looking at netdevice side.
++ ******************************************/
++
++/* Netdevice UP -> DOWN routine */
++static int slc_close(struct net_device *dev)
++{
++	struct slcan *sl = netdev_priv(dev);
++
++	spin_lock_bh(&sl->lock);
++	if (sl->tty) {
++		/* TTY discipline is running. */
++		clear_bit(TTY_DO_WRITE_WAKEUP, &sl->tty->flags);
++	}
++	netif_stop_queue(dev);
++	sl->rcount   = 0;
++	sl->xleft    = 0;
++	spin_unlock_bh(&sl->lock);
++
++	sl->can.state = CAN_STATE_STOPPED;
++	close_candev(dev);
++
++	return 0;
++}
++
++/* Netdevice DOWN -> UP routine */
++static int slc_open(struct net_device *dev)
++{
++	int ret;
++	struct slcan *sl = netdev_priv(dev);
++
++	if (sl->tty == NULL)
++		return -ENODEV;
++
++	/* Common open */
++	ret = open_candev(dev);
++	if (ret) {
++		return ret;
++	}
++
++	sl->flags &= (1 << SLF_INUSE);
++	sl->can.state = CAN_STATE_ERROR_ACTIVE;
++	netif_start_queue(dev);
++	return 0;
++}
++
++static const struct net_device_ops slc_netdev_ops = {
++	.ndo_open               = slc_open,
++	.ndo_stop               = slc_close,
++	.ndo_start_xmit         = slc_xmit,
++	.ndo_change_mtu         = can_change_mtu,
++};
++
++
++/******************************************
++  Routines looking at TTY side.
++ ******************************************/
++
++/*
++ * Handle the 'receiver data ready' interrupt.
++ * This function is called by the 'tty_io' module in the kernel when
++ * a block of SLCAN data has been received, which can now be decapsulated
++ * and sent on to some IP layer for further processing. This will not
++ * be re-entered while running but other ldisc functions may be called
++ * in parallel
++ */
++#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0)
++static void slcan_receive_buf(struct tty_struct *tty,
++                              const unsigned char *cp, char *fp, int count)
++#else
++static void slcan_receive_buf(struct tty_struct *tty,
++			      const unsigned char *cp, const char *fp, int count)
++#endif
++{
++	struct slcan *sl = (struct slcan *) tty->disc_data;
++
++	if (!sl || sl->magic != HLCAN_MAGIC || !netif_running(sl->dev)){
++		printk("hlcan: Serial device not ready\n");
++		return;
++	}
++
++	/* Read the characters out of the buffer */
++	while (count--) {
++		if (fp && *fp++) {
++			if (!test_and_set_bit(SLF_ERROR, &sl->flags))
++				sl->dev->stats.rx_errors++;
++			cp++;
++			continue;
++		}
++		slcan_unesc(sl, *cp++);
++	}
++}
++
++/************************************
++ *  slcan_open helper routines.
++ ************************************/
++
++/* Collect hanged up channels */
++static void slc_sync(void)
++{
++	int i;
++	struct net_device *dev;
++	struct slcan	  *sl;
++
++	for (i = 0; i < maxdev; i++) {
++		dev = slcan_devs[i];
++		if (dev == NULL)
++			break;
++
++		sl = netdev_priv(dev);
++		if (sl->tty)
++			continue;
++		if (dev->flags & IFF_UP)
++			dev_close(dev);
++	}
++}
++
++
++static int hlcan_do_set_mode(struct net_device *dev, enum can_mode mode){
++	int ret;
++	struct slcan *sl = netdev_priv(dev);
++
++	switch (mode) {
++	case CAN_MODE_START:
++		sl->can.state = CAN_STATE_ERROR_ACTIVE;
++		return ret;
++	default:
++		return -EOPNOTSUPP;
++	}
++}
++
++
++/* Find a free SLCAN channel, and link in this `tty' line. */
++static struct slcan *slc_alloc(void)
++{
++	int i;
++	char name[IFNAMSIZ];
++	struct net_device *dev = NULL;
++	struct slcan       *sl;
++
++	for (i = 0; i < maxdev; i++) {
++		dev = slcan_devs[i];
++		if (dev == NULL)
++			break;
++	}
++
++	/* Sorry, too many, all slots in use */
++	if (i >= maxdev)
++		return NULL;
++
++	sprintf(name, "hlcan%d", i);
++	dev = alloc_candev(sizeof(*sl), 1);
++	if (!dev)
++		return NULL;
++
++	sl = netdev_priv(dev);
++	
++	dev->netdev_ops = &slc_netdev_ops;
++	// Device does NOT echo on itself
++	// dev->flags |= IFF_ECHO;
++
++	/* this does not actually matter when we use the serial port */
++	/* todo set this to a propper value */
++	sl->can.clock.freq = 3686400000; 
++	sl->can.data_bittiming_const = &hlcan_bittiming_const;
++	sl->can.bittiming.bitrate = 800000;
++	sl->can.do_set_mode = hlcan_do_set_mode;
++	sl->can.ctrlmode_supported = CAN_CTRLMODE_LOOPBACK |
++		CAN_CTRLMODE_3_SAMPLES | 
++		CAN_CTRLMODE_FD |
++		CAN_CTRLMODE_LISTENONLY;
++
++	dev->base_addr = i;
++
++	/* Initialize channel control data */
++	sl->magic = HLCAN_MAGIC;
++	sl->rstate = NONE;
++	sl->dev	= dev;
++	sl->mode = 0;
++	spin_lock_init(&sl->lock);
++	INIT_WORK(&sl->tx_work, slcan_transmit);
++	slcan_devs[i] = dev;
++
++	return sl;
++}
++
++/* Hook the destructor so we can free slcan devs at the right point in time */
++static void slc_free_netdev(struct net_device *dev)
++{
++	int i = dev->base_addr;
++
++	slcan_devs[i] = NULL;
++}
++
++/*
++ * Open the high-level part of the SLCAN channel.
++ * This function is called by the TTY module when the
++ * SLCAN line discipline is called for.  Because we are
++ * sure the tty line exists, we only have to link it to
++ * a free SLCAN channel...
++ *
++ * Called in process context serialized from other ldisc calls.
++ */
++static int slcan_open(struct tty_struct *tty)
++{
++	struct slcan *sl;
++	int err;
++
++	if (!capable(CAP_NET_ADMIN))
++		return -EPERM;
++
++	if (tty->ops->write == NULL)
++		return -EOPNOTSUPP;
++
++	/* sync concurrent opens on global lock */
++	spin_lock_bh(&global_lock);
++
++	/* Collect hanged up channels. */
++	slc_sync();
++
++	sl = tty->disc_data;
++
++	err = -EEXIST;
++	/* First make sure we're not already connected. */
++	if (sl && sl->magic == HLCAN_MAGIC)
++		goto err_exit;
++
++	/* OK.  Find a free SLCAN channel to use. */
++	err = -ENFILE;
++	sl = slc_alloc();
++	
++	SET_NETDEV_DEV(sl->dev, tty->dev);
++	if (sl == NULL) {
++		err = -ENOMEM;
++		goto err_exit;
++	}
++
++	sl->tty = tty;
++	tty->disc_data = sl;
++
++	if (!test_bit(SLF_INUSE, &sl->flags)) {
++		/* Perform the low-level SLCAN initialization. */
++		sl->rcount   = 0;
++		sl->xleft    = 0;
++
++		set_bit(SLF_INUSE, &sl->flags);
++
++		err = register_candev(sl->dev);
++		if (err)
++			goto err_free_chan;
++
++		sl->candev_registered = 1;
++	}
++
++	/* Done.  We have linked the TTY line to a channel. */
++	spin_unlock_bh(&global_lock);
++	tty->receive_room = 65536;	/* We don't flow control */
++
++	/* TTY layer expects 0 on success */
++	return 0;
++
++err_free_chan:
++	sl->tty = NULL;
++	tty->disc_data = NULL;
++	clear_bit(SLF_INUSE, &sl->flags);
++	slc_free_netdev(sl->dev);
++	/* do not call free_netdev before rtnl_unlock */
++	rtnl_unlock();
++	free_netdev(sl->dev);
++
++err_exit:
++	spin_unlock_bh(&global_lock);
++	/* Count references from TTY module */
++	return err;
++}
++
++/*
++ * Close down a SLCAN channel.
++ * This means flushing out any pending queues, and then returning. This
++ * call is serialized against other ldisc functions.
++ *
++ * We also use this method for a hangup event.
++ */
++
++static void slcan_close(struct tty_struct *tty)
++{
++	struct slcan *sl = (struct slcan *) tty->disc_data;
++
++	/* First make sure we're connected. */
++	if (!sl || sl->magic != HLCAN_MAGIC || sl->tty != tty)
++		return;
++
++	spin_lock_bh(&sl->lock);
++	tty->disc_data = NULL;
++	sl->tty = NULL;
++	spin_unlock_bh(&sl->lock);
++
++	flush_work(&sl->tx_work);
++
++	/* Flush network side */
++	unregister_candev(sl->dev);
++	sl->candev_registered = 0;
++	/* This will complete via sl_free_netdev */
++}
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 16, 0)
++static void slcan_hangup(struct tty_struct *tty)
++{
++	slcan_close(tty);
++	return;
++}
++#else
++static int slcan_hangup(struct tty_struct *tty)
++{
++	slcan_close(tty);
++	return 0;
++}
++#endif
++
++/* Perform I/O control on an active SLCAN channel. */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 0)
++static int slcan_ioctl(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
++#else
++static int slcan_ioctl(struct tty_struct *tty, struct file *file,
++		       unsigned int cmd, unsigned long arg)
++#endif
++{
++	struct slcan *sl = (struct slcan *) tty->disc_data;
++
++	/* First make sure we're connected. */
++	if (!sl || sl->magic != HLCAN_MAGIC)
++		return -EINVAL;
++
++	switch (cmd) {
++	case SIOCSIFHWADDR:
++		return -EINVAL;
++
++	case IO_CTL_MODE:
++		sl->mode = arg;
++		printk("hlcan: new device mode %i\n", sl->mode);
++		if (sl->mode == 1 || sl->mode == 3){
++			sl->dev->flags |= IFF_ECHO;
++		}
++			
++		return 0;
++
++	default:
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 16, 0)
++		return tty_mode_ioctl(tty, cmd, arg);
++#else
++		return tty_mode_ioctl(tty, file, cmd, arg);
++#endif
++	}
++}
++
++
++
++static struct tty_ldisc_ops slc_ldisc = {
++	.owner		= THIS_MODULE,
++#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 13, 0)
++	.magic		= TTY_LDISC_MAGIC,
++#else
++        .num = N_HLCAN,
++#endif
++	.name		= "hlcan",
++	.open		= slcan_open,
++	.close		= slcan_close,
++	.hangup		= slcan_hangup,
++	.ioctl		= slcan_ioctl,
++	.receive_buf	= slcan_receive_buf,
++	.write_wakeup	= slcan_write_wakeup,
++};
++
++static int __init slcan_init(void)
++{
++	int status;
++
++	if (maxdev < 4)
++		maxdev = 4; /* Sanity */
++
++	pr_info("hlcan: QinHeng serial line CAN interface driver\n");
++	pr_info("hlcan: %d dynamic interface channels.\n", maxdev);
++
++	slcan_devs = kcalloc(maxdev, sizeof(struct net_device *), GFP_KERNEL);
++	if (!slcan_devs)
++		return -ENOMEM;
++
++	/* Fill in our line protocol discipline, and register it */
++#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 14, 0)
++	status = tty_register_ldisc(N_HLCAN, &slc_ldisc);
++#else
++        status = tty_register_ldisc(&slc_ldisc);
++#endif
++
++	if (status)  {
++		printk(KERN_ERR "hlcan: can't register line discipline\n");
++		kfree(slcan_devs);
++	}
++	spin_lock_init(&global_lock);
++
++	return status;
++}
++
++static void __exit slcan_exit(void)
++{
++	unsigned long timeout = jiffies + HZ;
++	struct net_device *dev;
++	struct slcan *sl;
++	int busy = 0;
++	int i;
++
++	if (slcan_devs == NULL)
++		return;
++
++	/*
++	 * First of all: check for active disciplines and hangup them.
++	 */
++	do {
++		if (busy)
++			msleep_interruptible(100);
++
++		busy = 0;
++		for (i = 0; i < maxdev; i++) {
++			dev = slcan_devs[i];
++			if (!dev)
++				continue;
++			sl = netdev_priv(dev);
++			spin_lock_bh(&sl->lock);
++			if (sl->tty) {
++				busy++;
++				tty_hangup(sl->tty);
++			}
++			spin_unlock_bh(&sl->lock);
++		}
++	} while (busy && time_before(jiffies, timeout));
++
++	/* FIXME: hangup is async so we should wait when doing this second
++	   phase */
++
++	for (i = 0; i < maxdev; i++) {
++		dev = slcan_devs[i];
++		if (!dev)
++			continue;
++
++		slcan_devs[i] = NULL;
++
++		sl = netdev_priv(dev);
++		if (sl->tty) {
++			printk(KERN_ERR "%s: tty discipline still running\n",
++			       dev->name);
++		}
++
++		if (sl->candev_registered)
++			unregister_candev(dev);
++	}
++
++	kfree(slcan_devs);
++	slcan_devs = NULL;
++
++#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 14, 0)
++	i = tty_unregister_ldisc(N_HLCAN);
++	if (i)
++		printk(KERN_ERR "hlcan: can't unregister ldisc (err %d)\n", i);
++#else
++        tty_unregister_ldisc(&slc_ldisc);
++#endif
++}
++
++module_init(slcan_init);
++module_exit(slcan_exit);
+diff --git a/drivers/net/can/usb-can-2-module/hlcan.h b/drivers/net/can/usb-can-2-module/hlcan.h
+new file mode 100644
+index 000000000..828839173
+--- /dev/null
++++ b/drivers/net/can/usb-can-2-module/hlcan.h
+@@ -0,0 +1,52 @@
++#define N_HLCAN		N_SLCAN 	/* line discipline for hlcan, value not used in kernel */
++
++#define HLCAN_MAGIC 0x53DA
++
++#define HLCAN_FRAME_PREFIX 	0xC0
++#define HLCAN_FLAG_RTR	 	0x10
++#define HLCAN_FLAG_ID_EXT 	0x20
++#define HLCAN_TYPE_MASK		0xF0
++
++#define HLCAN_PACKET_START 		0xAA
++#define HLCAN_PACKET_END		0x55
++
++#define HLCAN_CFG_PACKAGE_TYPE	0x55
++#define HLCAN_CFG_PACKAGE_LEN	0x14
++#define HLCAN_CFG_CRC_IDX		0x02
++
++#define IO_CTL_MODE             0xF3
++
++typedef enum {
++	NONE,
++	RECEIVING,
++	COMPLETE,
++	MISSED_HEADER
++} FRAME_STATE;
++
++typedef enum {
++    HLCAN_SPEED_1000000 = 0x01,
++    HLCAN_SPEED_800000 = 0x02,
++    HLCAN_SPEED_500000 = 0x03,
++    HLCAN_SPEED_400000 = 0x04,
++    HLCAN_SPEED_250000 = 0x05,
++    HLCAN_SPEED_200000 = 0x06,
++    HLCAN_SPEED_125000 = 0x07,
++    HLCAN_SPEED_100000 = 0x08,
++    HLCAN_SPEED_50000 = 0x09,
++    HLCAN_SPEED_20000 = 0x0a,
++    HLCAN_SPEED_10000 = 0x0b,
++    HLCAN_SPEED_5000 = 0x0c,
++    HLCAN_SPEED_INVALID = 0xff,
++} HLCAN_SPEED;
++
++typedef enum {
++    HLCAN_MODE_NORMAL = 0x00,
++    HLCAN_MODE_LOOPBACK = 0x01,
++    HLCAN_MODE_SILENT = 0x02,
++    HLCAN_MODE_LOOPBACK_SILENT = 0x03,
++} HLCAN_MODE;
++
++typedef enum {
++    HLCAN_FRAME_STANDARD = 0x01,
++    HLCAN_FRAME_EXTENDED = 0x02,
++} HLCAN_FRAME_TYPE;
+diff --git a/drivers/net/can/usb-can-2-module/hlcan_mod.c b/drivers/net/can/usb-can-2-module/hlcan_mod.c
+new file mode 100644
+index 000000000..7a1f31015
+--- /dev/null
++++ b/drivers/net/can/usb-can-2-module/hlcan_mod.c
+@@ -0,0 +1,1869 @@
++/ SPDX-License-Identifier: GPL-2.0-or-later
++/* Xilinx CAN device driver
++ *
++ * Copyright (C) 2012 - 2014 Xilinx, Inc.
++ * Copyright (C) 2009 PetaLogix. All rights reserved.
++ * Copyright (C) 2017 - 2018 Sandvik Mining and Construction Oy
++ *
++ * Description:
++ * This driver is developed for Axi CAN IP and for Zynq CANPS Controller.
++ */
++
++#include <linux/clk.h>
++#include <linux/errno.h>
++#include <linux/init.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/netdevice.h>
++#include <linux/of.h>
++#include <linux/of_device.h>
++#include <linux/platform_device.h>
++#include <linux/skbuff.h>
++#include <linux/spinlock.h>
++#include <linux/string.h>
++#include <linux/types.h>
++#include <linux/can/dev.h>
++#include <linux/can/error.h>
++#include <linux/can/led.h>
++#include <linux/pm_runtime.h>
++
++#define DRIVER_NAME	"xilinx_can"
++
++/* CAN registers set */
++enum xcan_reg {
++	XCAN_SRR_OFFSET		= 0x00, /* Software reset */
++	XCAN_MSR_OFFSET		= 0x04, /* Mode select */
++	XCAN_BRPR_OFFSET	= 0x08, /* Baud rate prescaler */
++	XCAN_BTR_OFFSET		= 0x0C, /* Bit timing */
++	XCAN_ECR_OFFSET		= 0x10, /* Error counter */
++	XCAN_ESR_OFFSET		= 0x14, /* Error status */
++	XCAN_SR_OFFSET		= 0x18, /* Status */
++	XCAN_ISR_OFFSET		= 0x1C, /* Interrupt status */
++	XCAN_IER_OFFSET		= 0x20, /* Interrupt enable */
++	XCAN_ICR_OFFSET		= 0x24, /* Interrupt clear */
++
++	/* not on CAN FD cores */
++	XCAN_TXFIFO_OFFSET	= 0x30, /* TX FIFO base */
++	XCAN_RXFIFO_OFFSET	= 0x50, /* RX FIFO base */
++	XCAN_AFR_OFFSET		= 0x60, /* Acceptance Filter */
++
++	/* only on CAN FD cores */
++	XCAN_F_BRPR_OFFSET	= 0x088, /* Data Phase Baud Rate
++					  * Prescalar
++					  */
++	XCAN_F_BTR_OFFSET	= 0x08C, /* Data Phase Bit Timing */
++	XCAN_TRR_OFFSET		= 0x0090, /* TX Buffer Ready Request */
++	XCAN_AFR_EXT_OFFSET	= 0x00E0, /* Acceptance Filter */
++	XCAN_FSR_OFFSET		= 0x00E8, /* RX FIFO Status */
++	XCAN_TXMSG_BASE_OFFSET	= 0x0100, /* TX Message Space */
++	XCAN_RXMSG_BASE_OFFSET	= 0x1100, /* RX Message Space */
++	XCAN_RXMSG_2_BASE_OFFSET	= 0x2100, /* RX Message Space */
++	XCAN_AFR_2_MASK_OFFSET	= 0x0A00, /* Acceptance Filter MASK */
++	XCAN_AFR_2_ID_OFFSET	= 0x0A04, /* Acceptance Filter ID */
++};
++
++#define XCAN_FRAME_ID_OFFSET(frame_base)	((frame_base) + 0x00)
++#define XCAN_FRAME_DLC_OFFSET(frame_base)	((frame_base) + 0x04)
++#define XCAN_FRAME_DW1_OFFSET(frame_base)	((frame_base) + 0x08)
++#define XCAN_FRAME_DW2_OFFSET(frame_base)	((frame_base) + 0x0C)
++#define XCANFD_FRAME_DW_OFFSET(frame_base)	((frame_base) + 0x08)
++
++#define XCAN_CANFD_FRAME_SIZE		0x48
++#define XCAN_TXMSG_FRAME_OFFSET(n)	(XCAN_TXMSG_BASE_OFFSET + \
++					 XCAN_CANFD_FRAME_SIZE * (n))
++#define XCAN_RXMSG_FRAME_OFFSET(n)	(XCAN_RXMSG_BASE_OFFSET + \
++					 XCAN_CANFD_FRAME_SIZE * (n))
++#define XCAN_RXMSG_2_FRAME_OFFSET(n)	(XCAN_RXMSG_2_BASE_OFFSET + \
++					 XCAN_CANFD_FRAME_SIZE * (n))
++
++/* the single TX mailbox used by this driver on CAN FD HW */
++#define XCAN_TX_MAILBOX_IDX		0
++
++/* CAN register bit masks - XCAN_<REG>_<BIT>_MASK */
++#define XCAN_SRR_CEN_MASK		0x00000002 /* CAN enable */
++#define XCAN_SRR_RESET_MASK		0x00000001 /* Soft Reset the CAN core */
++#define XCAN_MSR_LBACK_MASK		0x00000002 /* Loop back mode select */
++#define XCAN_MSR_SLEEP_MASK		0x00000001 /* Sleep mode select */
++#define XCAN_BRPR_BRP_MASK		0x000000FF /* Baud rate prescaler */
++#define XCAN_BTR_SJW_MASK		0x00000180 /* Synchronous jump width */
++#define XCAN_BTR_TS2_MASK		0x00000070 /* Time segment 2 */
++#define XCAN_BTR_TS1_MASK		0x0000000F /* Time segment 1 */
++#define XCAN_BTR_SJW_MASK_CANFD		0x000F0000 /* Synchronous jump width */
++#define XCAN_BTR_TS2_MASK_CANFD		0x00000F00 /* Time segment 2 */
++#define XCAN_BTR_TS1_MASK_CANFD		0x0000003F /* Time segment 1 */
++#define XCAN_ECR_REC_MASK		0x0000FF00 /* Receive error counter */
++#define XCAN_ECR_TEC_MASK		0x000000FF /* Transmit error counter */
++#define XCAN_ESR_ACKER_MASK		0x00000010 /* ACK error */
++#define XCAN_ESR_BERR_MASK		0x00000008 /* Bit error */
++#define XCAN_ESR_STER_MASK		0x00000004 /* Stuff error */
++#define XCAN_ESR_FMER_MASK		0x00000002 /* Form error */
++#define XCAN_ESR_CRCER_MASK		0x00000001 /* CRC error */
++#define XCAN_SR_TXFLL_MASK		0x00000400 /* TX FIFO is full */
++#define XCAN_SR_ESTAT_MASK		0x00000180 /* Error status */
++#define XCAN_SR_ERRWRN_MASK		0x00000040 /* Error warning */
++#define XCAN_SR_NORMAL_MASK		0x00000008 /* Normal mode */
++#define XCAN_SR_LBACK_MASK		0x00000002 /* Loop back mode */
++#define XCAN_SR_CONFIG_MASK		0x00000001 /* Configuration mode */
++#define XCAN_IXR_RXMNF_MASK		0x00020000 /* RX match not finished */
++#define XCAN_IXR_TXFEMP_MASK		0x00004000 /* TX FIFO Empty */
++#define XCAN_IXR_WKUP_MASK		0x00000800 /* Wake up interrupt */
++#define XCAN_IXR_SLP_MASK		0x00000400 /* Sleep interrupt */
++#define XCAN_IXR_BSOFF_MASK		0x00000200 /* Bus off interrupt */
++#define XCAN_IXR_ERROR_MASK		0x00000100 /* Error interrupt */
++#define XCAN_IXR_RXNEMP_MASK		0x00000080 /* RX FIFO NotEmpty intr */
++#define XCAN_IXR_RXOFLW_MASK		0x00000040 /* RX FIFO Overflow intr */
++#define XCAN_IXR_RXOK_MASK		0x00000010 /* Message received intr */
++#define XCAN_IXR_TXFLL_MASK		0x00000004 /* Tx FIFO Full intr */
++#define XCAN_IXR_TXOK_MASK		0x00000002 /* TX successful intr */
++#define XCAN_IXR_ARBLST_MASK		0x00000001 /* Arbitration lost intr */
++#define XCAN_IDR_ID1_MASK		0xFFE00000 /* Standard msg identifier */
++#define XCAN_IDR_SRR_MASK		0x00100000 /* Substitute remote TXreq */
++#define XCAN_IDR_IDE_MASK		0x00080000 /* Identifier extension */
++#define XCAN_IDR_ID2_MASK		0x0007FFFE /* Extended message ident */
++#define XCAN_IDR_RTR_MASK		0x00000001 /* Remote TX request */
++#define XCAN_DLCR_DLC_MASK		0xF0000000 /* Data length code */
++#define XCAN_FSR_FL_MASK		0x00003F00 /* RX Fill Level */
++#define XCAN_2_FSR_FL_MASK		0x00007F00 /* RX Fill Level */
++#define XCAN_FSR_IRI_MASK		0x00000080 /* RX Increment Read Index */
++#define XCAN_FSR_RI_MASK		0x0000001F /* RX Read Index */
++#define XCAN_2_FSR_RI_MASK		0x0000003F /* RX Read Index */
++#define XCAN_DLCR_EDL_MASK		0x08000000 /* EDL Mask in DLC */
++#define XCAN_DLCR_BRS_MASK		0x04000000 /* BRS Mask in DLC */
++
++/* CAN register bit shift - XCAN_<REG>_<BIT>_SHIFT */
++#define XCAN_BTR_SJW_SHIFT		7  /* Synchronous jump width */
++#define XCAN_BTR_TS2_SHIFT		4  /* Time segment 2 */
++#define XCAN_BTR_SJW_SHIFT_CANFD	16 /* Synchronous jump width */
++#define XCAN_BTR_TS2_SHIFT_CANFD	8  /* Time segment 2 */
++#define XCAN_IDR_ID1_SHIFT		21 /* Standard Messg Identifier */
++#define XCAN_IDR_ID2_SHIFT		1  /* Extended Message Identifier */
++#define XCAN_DLCR_DLC_SHIFT		28 /* Data length code */
++#define XCAN_ESR_REC_SHIFT		8  /* Rx Error Count */
++
++/* CAN frame length constants */
++#define XCAN_FRAME_MAX_DATA_LEN		8
++#define XCANFD_DW_BYTES			4
++#define XCAN_TIMEOUT			(1 * HZ)
++
++/* TX-FIFO-empty interrupt available */
++#define XCAN_FLAG_TXFEMP	0x0001
++/* RX Match Not Finished interrupt available */
++#define XCAN_FLAG_RXMNF		0x0002
++/* Extended acceptance filters with control at 0xE0 */
++#define XCAN_FLAG_EXT_FILTERS	0x0004
++/* TX mailboxes instead of TX FIFO */
++#define XCAN_FLAG_TX_MAILBOXES	0x0008
++/* RX FIFO with each buffer in separate registers at 0x1100
++ * instead of the regular FIFO at 0x50
++ */
++#define XCAN_FLAG_RX_FIFO_MULTI	0x0010
++#define XCAN_FLAG_CANFD_2	0x0020
++
++enum xcan_ip_type {
++	XAXI_CAN = 0,
++	XZYNQ_CANPS,
++	XAXI_CANFD,
++	XAXI_CANFD_2_0,
++};
++
++struct xcan_devtype_data {
++	enum xcan_ip_type cantype;
++	unsigned int flags;
++	const struct can_bittiming_const *bittiming_const;
++	const char *bus_clk_name;
++	unsigned int btr_ts2_shift;
++	unsigned int btr_sjw_shift;
++};
++
++/**
++ * struct xcan_priv - This definition define CAN driver instance
++ * @can:			CAN private data structure.
++ * @tx_lock:			Lock for synchronizing TX interrupt handling
++ * @tx_head:			Tx CAN packets ready to send on the queue
++ * @tx_tail:			Tx CAN packets successfully sended on the queue
++ * @tx_max:			Maximum number packets the driver can send
++ * @napi:			NAPI structure
++ * @read_reg:			For reading data from CAN registers
++ * @write_reg:			For writing data to CAN registers
++ * @dev:			Network device data structure
++ * @reg_base:			Ioremapped address to registers
++ * @irq_flags:			For request_irq()
++ * @bus_clk:			Pointer to struct clk
++ * @can_clk:			Pointer to struct clk
++ * @devtype:			Device type specific constants
++ */
++struct xcan_priv {
++	struct can_priv can;
++	spinlock_t tx_lock; /* Lock for synchronizing TX interrupt handling */
++	unsigned int tx_head;
++	unsigned int tx_tail;
++	unsigned int tx_max;
++	struct napi_struct napi;
++	u32 (*read_reg)(const struct xcan_priv *priv, enum xcan_reg reg);
++	void (*write_reg)(const struct xcan_priv *priv, enum xcan_reg reg,
++			  u32 val);
++	struct device *dev;
++	void __iomem *reg_base;
++	unsigned long irq_flags;
++	struct clk *bus_clk;
++	struct clk *can_clk;
++	struct xcan_devtype_data devtype;
++};
++
++/* CAN Bittiming constants as per Xilinx CAN specs */
++static const struct can_bittiming_const xcan_bittiming_const = {
++	.name = DRIVER_NAME,
++	.tseg1_min = 1,
++	.tseg1_max = 16,
++	.tseg2_min = 1,
++	.tseg2_max = 8,
++	.sjw_max = 4,
++	.brp_min = 1,
++	.brp_max = 256,
++	.brp_inc = 1,
++};
++
++/* AXI CANFD Arbitration Bittiming constants as per AXI CANFD 1.0 spec */
++static const struct can_bittiming_const xcan_bittiming_const_canfd = {
++	.name = DRIVER_NAME,
++	.tseg1_min = 1,
++	.tseg1_max = 64,
++	.tseg2_min = 1,
++	.tseg2_max = 16,
++	.sjw_max = 16,
++	.brp_min = 1,
++	.brp_max = 256,
++	.brp_inc = 1,
++};
++
++/* AXI CANFD Data Bittiming constants as per AXI CANFD 1.0 specs */
++static struct can_bittiming_const xcan_data_bittiming_const_canfd = {
++	.name = DRIVER_NAME,
++	.tseg1_min = 1,
++	.tseg1_max = 16,
++	.tseg2_min = 1,
++	.tseg2_max = 8,
++	.sjw_max = 8,
++	.brp_min = 1,
++	.brp_max = 256,
++	.brp_inc = 1,
++};
++
++/* AXI CANFD 2.0 Arbitration Bittiming constants as per AXI CANFD 2.0 spec */
++static const struct can_bittiming_const xcan_bittiming_const_canfd2 = {
++	.name = DRIVER_NAME,
++	.tseg1_min = 1,
++	.tseg1_max = 256,
++	.tseg2_min = 1,
++	.tseg2_max = 128,
++	.sjw_max = 128,
++	.brp_min = 1,
++	.brp_max = 256,
++	.brp_inc = 1,
++};
++
++/* AXI CANFD 2.0 Data Bittiming constants as per AXI CANFD 2.0 spec */
++static struct can_bittiming_const xcan_data_bittiming_const_canfd2 = {
++	.name = DRIVER_NAME,
++	.tseg1_min = 1,
++	.tseg1_max = 32,
++	.tseg2_min = 1,
++	.tseg2_max = 16,
++	.sjw_max = 16,
++	.brp_min = 1,
++	.brp_max = 256,
++	.brp_inc = 1,
++};
++
++/**
++ * xcan_write_reg_le - Write a value to the device register little endian
++ * @priv:	Driver private data structure
++ * @reg:	Register offset
++ * @val:	Value to write at the Register offset
++ *
++ * Write data to the paricular CAN register
++ */
++static void xcan_write_reg_le(const struct xcan_priv *priv, enum xcan_reg reg,
++			      u32 val)
++{
++	iowrite32(val, priv->reg_base + reg);
++}
++
++/**
++ * xcan_read_reg_le - Read a value from the device register little endian
++ * @priv:	Driver private data structure
++ * @reg:	Register offset
++ *
++ * Read data from the particular CAN register
++ * Return: value read from the CAN register
++ */
++static u32 xcan_read_reg_le(const struct xcan_priv *priv, enum xcan_reg reg)
++{
++	return ioread32(priv->reg_base + reg);
++}
++
++/**
++ * xcan_write_reg_be - Write a value to the device register big endian
++ * @priv:	Driver private data structure
++ * @reg:	Register offset
++ * @val:	Value to write at the Register offset
++ *
++ * Write data to the paricular CAN register
++ */
++static void xcan_write_reg_be(const struct xcan_priv *priv, enum xcan_reg reg,
++			      u32 val)
++{
++	iowrite32be(val, priv->reg_base + reg);
++}
++
++/**
++ * xcan_read_reg_be - Read a value from the device register big endian
++ * @priv:	Driver private data structure
++ * @reg:	Register offset
++ *
++ * Read data from the particular CAN register
++ * Return: value read from the CAN register
++ */
++static u32 xcan_read_reg_be(const struct xcan_priv *priv, enum xcan_reg reg)
++{
++	return ioread32be(priv->reg_base + reg);
++}
++
++/**
++ * xcan_rx_int_mask - Get the mask for the receive interrupt
++ * @priv:	Driver private data structure
++ *
++ * Return: The receive interrupt mask used by the driver on this HW
++ */
++static u32 xcan_rx_int_mask(const struct xcan_priv *priv)
++{
++	/* RXNEMP is better suited for our use case as it cannot be cleared
++	 * while the FIFO is non-empty, but CAN FD HW does not have it
++	 */
++	if (priv->devtype.flags & XCAN_FLAG_RX_FIFO_MULTI)
++		return XCAN_IXR_RXOK_MASK;
++	else
++		return XCAN_IXR_RXNEMP_MASK;
++}
++
++/**
++ * set_reset_mode - Resets the CAN device mode
++ * @ndev:	Pointer to net_device structure
++ *
++ * This is the driver reset mode routine.The driver
++ * enters into configuration mode.
++ *
++ * Return: 0 on success and failure value on error
++ */
++static int set_reset_mode(struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	unsigned long timeout;
++
++	priv->write_reg(priv, XCAN_SRR_OFFSET, XCAN_SRR_RESET_MASK);
++
++	timeout = jiffies + XCAN_TIMEOUT;
++	while (!(priv->read_reg(priv, XCAN_SR_OFFSET) & XCAN_SR_CONFIG_MASK)) {
++		if (time_after(jiffies, timeout)) {
++			netdev_warn(ndev, "timed out for config mode\n");
++			return -ETIMEDOUT;
++		}
++		usleep_range(500, 10000);
++	}
++
++	/* reset clears FIFOs */
++	priv->tx_head = 0;
++	priv->tx_tail = 0;
++
++	return 0;
++}
++
++/**
++ * xcan_set_bittiming - CAN set bit timing routine
++ * @ndev:	Pointer to net_device structure
++ *
++ * This is the driver set bittiming  routine.
++ * Return: 0 on success and failure value on error
++ */
++static int xcan_set_bittiming(struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	struct can_bittiming *bt = &priv->can.bittiming;
++	struct can_bittiming *dbt = &priv->can.data_bittiming;
++	u32 btr0, btr1;
++	u32 is_config_mode;
++
++	/* Check whether Xilinx CAN is in configuration mode.
++	 * It cannot set bit timing if Xilinx CAN is not in configuration mode.
++	 */
++	is_config_mode = priv->read_reg(priv, XCAN_SR_OFFSET) &
++				XCAN_SR_CONFIG_MASK;
++	if (!is_config_mode) {
++		netdev_alert(ndev,
++			     "BUG! Cannot set bittiming - CAN is not in config mode\n");
++		return -EPERM;
++	}
++
++	/* Setting Baud Rate prescalar value in BRPR Register */
++	btr0 = (bt->brp - 1);
++
++	/* Setting Time Segment 1 in BTR Register */
++	btr1 = (bt->prop_seg + bt->phase_seg1 - 1);
++
++	/* Setting Time Segment 2 in BTR Register */
++	btr1 |= (bt->phase_seg2 - 1) << priv->devtype.btr_ts2_shift;
++
++	/* Setting Synchronous jump width in BTR Register */
++	btr1 |= (bt->sjw - 1) << priv->devtype.btr_sjw_shift;
++
++	priv->write_reg(priv, XCAN_BRPR_OFFSET, btr0);
++	priv->write_reg(priv, XCAN_BTR_OFFSET, btr1);
++
++	if (priv->devtype.cantype == XAXI_CANFD ||
++	    priv->devtype.cantype == XAXI_CANFD_2_0) {
++		/* Setting Baud Rate prescalar value in F_BRPR Register */
++		btr0 = dbt->brp - 1;
++
++		/* Setting Time Segment 1 in BTR Register */
++		btr1 = dbt->prop_seg + dbt->phase_seg1 - 1;
++
++		/* Setting Time Segment 2 in BTR Register */
++		btr1 |= (dbt->phase_seg2 - 1) << priv->devtype.btr_ts2_shift;
++
++		/* Setting Synchronous jump width in BTR Register */
++		btr1 |= (dbt->sjw - 1) << priv->devtype.btr_sjw_shift;
++
++		priv->write_reg(priv, XCAN_F_BRPR_OFFSET, btr0);
++		priv->write_reg(priv, XCAN_F_BTR_OFFSET, btr1);
++	}
++
++	netdev_dbg(ndev, "BRPR=0x%08x, BTR=0x%08x\n",
++		   priv->read_reg(priv, XCAN_BRPR_OFFSET),
++		   priv->read_reg(priv, XCAN_BTR_OFFSET));
++
++	return 0;
++}
++
++/**
++ * xcan_chip_start - This the drivers start routine
++ * @ndev:	Pointer to net_device structure
++ *
++ * This is the drivers start routine.
++ * Based on the State of the CAN device it puts
++ * the CAN device into a proper mode.
++ *
++ * Return: 0 on success and failure value on error
++ */
++static int xcan_chip_start(struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	u32 reg_msr;
++	int err;
++	u32 ier;
++
++	/* Check if it is in reset mode */
++	err = set_reset_mode(ndev);
++	if (err < 0)
++		return err;
++
++	err = xcan_set_bittiming(ndev);
++	if (err < 0)
++		return err;
++
++	/* Enable interrupts
++	 *
++	 * We enable the ERROR interrupt even with
++	 * CAN_CTRLMODE_BERR_REPORTING disabled as there is no
++	 * dedicated interrupt for a state change to
++	 * ERROR_WARNING/ERROR_PASSIVE.
++	 */
++	ier = XCAN_IXR_TXOK_MASK | XCAN_IXR_BSOFF_MASK |
++		XCAN_IXR_WKUP_MASK | XCAN_IXR_SLP_MASK |
++		XCAN_IXR_ERROR_MASK | XCAN_IXR_RXOFLW_MASK |
++		XCAN_IXR_ARBLST_MASK | xcan_rx_int_mask(priv);
++
++	if (priv->devtype.flags & XCAN_FLAG_RXMNF)
++		ier |= XCAN_IXR_RXMNF_MASK;
++
++	priv->write_reg(priv, XCAN_IER_OFFSET, ier);
++
++	/* Check whether it is loopback mode or normal mode  */
++	if (priv->can.ctrlmode & CAN_CTRLMODE_LOOPBACK)
++		reg_msr = XCAN_MSR_LBACK_MASK;
++	else
++		reg_msr = 0x0;
++
++	/* enable the first extended filter, if any, as cores with extended
++	 * filtering default to non-receipt if all filters are disabled
++	 */
++	if (priv->devtype.flags & XCAN_FLAG_EXT_FILTERS)
++		priv->write_reg(priv, XCAN_AFR_EXT_OFFSET, 0x00000001);
++
++	priv->write_reg(priv, XCAN_MSR_OFFSET, reg_msr);
++	priv->write_reg(priv, XCAN_SRR_OFFSET, XCAN_SRR_CEN_MASK);
++
++	netdev_dbg(ndev, "status:#x%08x\n",
++		   priv->read_reg(priv, XCAN_SR_OFFSET));
++
++	priv->can.state = CAN_STATE_ERROR_ACTIVE;
++	return 0;
++}
++
++/**
++ * xcan_do_set_mode - This sets the mode of the driver
++ * @ndev:	Pointer to net_device structure
++ * @mode:	Tells the mode of the driver
++ *
++ * This check the drivers state and calls the
++ * the corresponding modes to set.
++ *
++ * Return: 0 on success and failure value on error
++ */
++static int xcan_do_set_mode(struct net_device *ndev, enum can_mode mode)
++{
++	int ret;
++
++	switch (mode) {
++	case CAN_MODE_START:
++		ret = xcan_chip_start(ndev);
++		if (ret < 0) {
++			netdev_err(ndev, "xcan_chip_start failed!\n");
++			return ret;
++		}
++		netif_wake_queue(ndev);
++		break;
++	default:
++		ret = -EOPNOTSUPP;
++		break;
++	}
++
++	return ret;
++}
++
++/**
++ * xcan_write_frame - Write a frame to HW
++ * @ndev:		Pointer to net_device structure
++ * @skb:		sk_buff pointer that contains data to be Txed
++ * @frame_offset:	Register offset to write the frame to
++ */
++static void xcan_write_frame(struct net_device *ndev, struct sk_buff *skb,
++			     int frame_offset)
++{
++	u32 id, dlc, data[2] = {0, 0};
++	struct canfd_frame *cf = (struct canfd_frame *)skb->data;
++	u32 ramoff, dwindex = 0, i;
++	struct xcan_priv *priv = netdev_priv(ndev);
++
++	/* Watch carefully on the bit sequence */
++	if (cf->can_id & CAN_EFF_FLAG) {
++		/* Extended CAN ID format */
++		id = ((cf->can_id & CAN_EFF_MASK) << XCAN_IDR_ID2_SHIFT) &
++			XCAN_IDR_ID2_MASK;
++		id |= (((cf->can_id & CAN_EFF_MASK) >>
++			(CAN_EFF_ID_BITS - CAN_SFF_ID_BITS)) <<
++			XCAN_IDR_ID1_SHIFT) & XCAN_IDR_ID1_MASK;
++
++		/* The substibute remote TX request bit should be "1"
++		 * for extended frames as in the Xilinx CAN datasheet
++		 */
++		id |= XCAN_IDR_IDE_MASK | XCAN_IDR_SRR_MASK;
++
++		if (cf->can_id & CAN_RTR_FLAG)
++			/* Extended frames remote TX request */
++			id |= XCAN_IDR_RTR_MASK;
++	} else {
++		/* Standard CAN ID format */
++		id = ((cf->can_id & CAN_SFF_MASK) << XCAN_IDR_ID1_SHIFT) &
++			XCAN_IDR_ID1_MASK;
++
++		if (cf->can_id & CAN_RTR_FLAG)
++			/* Standard frames remote TX request */
++			id |= XCAN_IDR_SRR_MASK;
++	}
++
++	dlc = can_len2dlc(cf->len) << XCAN_DLCR_DLC_SHIFT;
++	if (can_is_canfd_skb(skb)) {
++		if (cf->flags & CANFD_BRS)
++			dlc |= XCAN_DLCR_BRS_MASK;
++		dlc |= XCAN_DLCR_EDL_MASK;
++	}
++
++	if (!(priv->devtype.flags & XCAN_FLAG_TX_MAILBOXES) &&
++	    (priv->devtype.flags & XCAN_FLAG_TXFEMP))
++		can_put_echo_skb(skb, ndev, priv->tx_head % priv->tx_max);
++	else
++		can_put_echo_skb(skb, ndev, 0);
++
++	priv->tx_head++;
++
++	priv->write_reg(priv, XCAN_FRAME_ID_OFFSET(frame_offset), id);
++	/* If the CAN frame is RTR frame this write triggers transmission
++	 * (not on CAN FD)
++	 */
++	priv->write_reg(priv, XCAN_FRAME_DLC_OFFSET(frame_offset), dlc);
++	if (priv->devtype.cantype == XAXI_CANFD ||
++	    priv->devtype.cantype == XAXI_CANFD_2_0) {
++		for (i = 0; i < cf->len; i += 4) {
++			ramoff = XCANFD_FRAME_DW_OFFSET(frame_offset) +
++					(dwindex * XCANFD_DW_BYTES);
++			priv->write_reg(priv, ramoff,
++					be32_to_cpup((__be32 *)(cf->data + i)));
++			dwindex++;
++		}
++	} else {
++		if (cf->len > 0)
++			data[0] = be32_to_cpup((__be32 *)(cf->data + 0));
++		if (cf->len > 4)
++			data[1] = be32_to_cpup((__be32 *)(cf->data + 4));
++
++		if (!(cf->can_id & CAN_RTR_FLAG)) {
++			priv->write_reg(priv,
++					XCAN_FRAME_DW1_OFFSET(frame_offset),
++					data[0]);
++			/* If the CAN frame is Standard/Extended frame this
++			 * write triggers transmission (not on CAN FD)
++			 */
++			priv->write_reg(priv,
++					XCAN_FRAME_DW2_OFFSET(frame_offset),
++					data[1]);
++		}
++	}
++}
++
++/**
++ * xcan_start_xmit_fifo - Starts the transmission (FIFO mode)
++ * @skb:	sk_buff pointer that contains data to be Txed
++ * @ndev:	Pointer to net_device structure
++ *
++ * Return: 0 on success, -ENOSPC if FIFO is full.
++ */
++static int xcan_start_xmit_fifo(struct sk_buff *skb, struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	unsigned long flags;
++
++	/* Check if the TX buffer is full */
++	if (unlikely(priv->read_reg(priv, XCAN_SR_OFFSET) &
++			XCAN_SR_TXFLL_MASK))
++		return -ENOSPC;
++
++	spin_lock_irqsave(&priv->tx_lock, flags);
++
++	xcan_write_frame(ndev, skb, XCAN_TXFIFO_OFFSET);
++
++	/* Clear TX-FIFO-empty interrupt for xcan_tx_interrupt() */
++	if (priv->tx_max > 1)
++		priv->write_reg(priv, XCAN_ICR_OFFSET, XCAN_IXR_TXFEMP_MASK);
++
++	/* Check if the TX buffer is full */
++	if ((priv->tx_head - priv->tx_tail) == priv->tx_max)
++		netif_stop_queue(ndev);
++
++	spin_unlock_irqrestore(&priv->tx_lock, flags);
++
++	return 0;
++}
++
++/**
++ * xcan_start_xmit_mailbox - Starts the transmission (mailbox mode)
++ * @skb:	sk_buff pointer that contains data to be Txed
++ * @ndev:	Pointer to net_device structure
++ *
++ * Return: 0 on success, -ENOSPC if there is no space
++ */
++static int xcan_start_xmit_mailbox(struct sk_buff *skb, struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	unsigned long flags;
++
++	if (unlikely(priv->read_reg(priv, XCAN_TRR_OFFSET) &
++		     BIT(XCAN_TX_MAILBOX_IDX)))
++		return -ENOSPC;
++
++	spin_lock_irqsave(&priv->tx_lock, flags);
++
++	xcan_write_frame(ndev, skb,
++			 XCAN_TXMSG_FRAME_OFFSET(XCAN_TX_MAILBOX_IDX));
++
++	/* Mark buffer as ready for transmit */
++	priv->write_reg(priv, XCAN_TRR_OFFSET, BIT(XCAN_TX_MAILBOX_IDX));
++
++	netif_stop_queue(ndev);
++
++	spin_unlock_irqrestore(&priv->tx_lock, flags);
++
++	return 0;
++}
++
++/**
++ * xcan_start_xmit - Starts the transmission
++ * @skb:	sk_buff pointer that contains data to be Txed
++ * @ndev:	Pointer to net_device structure
++ *
++ * This function is invoked from upper layers to initiate transmission.
++ *
++ * Return: NETDEV_TX_OK on success and NETDEV_TX_BUSY when the tx queue is full
++ */
++static netdev_tx_t xcan_start_xmit(struct sk_buff *skb, struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	int ret;
++
++	if (can_dropped_invalid_skb(ndev, skb))
++		return NETDEV_TX_OK;
++
++	if (priv->devtype.flags & XCAN_FLAG_TX_MAILBOXES)
++		ret = xcan_start_xmit_mailbox(skb, ndev);
++	else
++		ret = xcan_start_xmit_fifo(skb, ndev);
++
++	if (ret < 0) {
++		netdev_err(ndev, "BUG!, TX full when queue awake!\n");
++		netif_stop_queue(ndev);
++		return NETDEV_TX_BUSY;
++	}
++
++	return NETDEV_TX_OK;
++}
++
++/**
++ * xcan_rx -  Is called from CAN isr to complete the received
++ *		frame  processing
++ * @ndev:	Pointer to net_device structure
++ * @frame_base:	Register offset to the frame to be read
++ *
++ * This function is invoked from the CAN isr(poll) to process the Rx frames. It
++ * does minimal processing and invokes "netif_receive_skb" to complete further
++ * processing.
++ * Return: 1 on success and 0 on failure.
++ */
++static int xcan_rx(struct net_device *ndev, int frame_base)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	struct net_device_stats *stats = &ndev->stats;
++	struct can_frame *cf;
++	struct sk_buff *skb;
++	u32 id_xcan, dlc, data[2] = {0, 0};
++
++	skb = alloc_can_skb(ndev, &cf);
++	if (unlikely(!skb)) {
++		stats->rx_dropped++;
++		return 0;
++	}
++
++	/* Read a frame from Xilinx zynq CANPS */
++	id_xcan = priv->read_reg(priv, XCAN_FRAME_ID_OFFSET(frame_base));
++	dlc = priv->read_reg(priv, XCAN_FRAME_DLC_OFFSET(frame_base)) >>
++				   XCAN_DLCR_DLC_SHIFT;
++
++	/* Change Xilinx CAN data length format to socketCAN data format */
++	cf->can_dlc = get_can_dlc(dlc);
++
++	/* Change Xilinx CAN ID format to socketCAN ID format */
++	if (id_xcan & XCAN_IDR_IDE_MASK) {
++		/* The received frame is an Extended format frame */
++		cf->can_id = (id_xcan & XCAN_IDR_ID1_MASK) >> 3;
++		cf->can_id |= (id_xcan & XCAN_IDR_ID2_MASK) >>
++				XCAN_IDR_ID2_SHIFT;
++		cf->can_id |= CAN_EFF_FLAG;
++		if (id_xcan & XCAN_IDR_RTR_MASK)
++			cf->can_id |= CAN_RTR_FLAG;
++	} else {
++		/* The received frame is a standard format frame */
++		cf->can_id = (id_xcan & XCAN_IDR_ID1_MASK) >>
++				XCAN_IDR_ID1_SHIFT;
++		if (id_xcan & XCAN_IDR_SRR_MASK)
++			cf->can_id |= CAN_RTR_FLAG;
++	}
++
++	/* DW1/DW2 must always be read to remove message from RXFIFO */
++	data[0] = priv->read_reg(priv, XCAN_FRAME_DW1_OFFSET(frame_base));
++	data[1] = priv->read_reg(priv, XCAN_FRAME_DW2_OFFSET(frame_base));
++
++	if (!(cf->can_id & CAN_RTR_FLAG)) {
++		/* Change Xilinx CAN data format to socketCAN data format */
++		if (cf->can_dlc > 0)
++			*(__be32 *)(cf->data) = cpu_to_be32(data[0]);
++		if (cf->can_dlc > 4)
++			*(__be32 *)(cf->data + 4) = cpu_to_be32(data[1]);
++	}
++
++	stats->rx_bytes += cf->can_dlc;
++	stats->rx_packets++;
++	netif_receive_skb(skb);
++
++	return 1;
++}
++
++/**
++ * xcanfd_rx -  Is called from CAN isr to complete the received
++ *		frame  processing
++ * @ndev:	Pointer to net_device structure
++ * @frame_base:	Register offset to the frame to be read
++ *
++ * This function is invoked from the CAN isr(poll) to process the Rx frames. It
++ * does minimal processing and invokes "netif_receive_skb" to complete further
++ * processing.
++ * Return: 1 on success and 0 on failure.
++ */
++static int xcanfd_rx(struct net_device *ndev, int frame_base)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	struct net_device_stats *stats = &ndev->stats;
++	struct canfd_frame *cf;
++	struct sk_buff *skb;
++	u32 id_xcan, dlc, data[2] = {0, 0}, dwindex = 0, i, dw_offset;
++
++	id_xcan = priv->read_reg(priv, XCAN_FRAME_ID_OFFSET(frame_base));
++	dlc = priv->read_reg(priv, XCAN_FRAME_DLC_OFFSET(frame_base));
++	if (dlc & XCAN_DLCR_EDL_MASK)
++		skb = alloc_canfd_skb(ndev, &cf);
++	else
++		skb = alloc_can_skb(ndev, (struct can_frame **)&cf);
++
++	if (unlikely(!skb)) {
++		stats->rx_dropped++;
++		return 0;
++	}
++
++	/* Change Xilinx CANFD data length format to socketCAN data
++	 * format
++	 */
++	if (dlc & XCAN_DLCR_EDL_MASK)
++		cf->len = can_dlc2len((dlc & XCAN_DLCR_DLC_MASK) >>
++				  XCAN_DLCR_DLC_SHIFT);
++	else
++		cf->len = get_can_dlc((dlc & XCAN_DLCR_DLC_MASK) >>
++					  XCAN_DLCR_DLC_SHIFT);
++
++	/* Change Xilinx CAN ID format to socketCAN ID format */
++	if (id_xcan & XCAN_IDR_IDE_MASK) {
++		/* The received frame is an Extended format frame */
++		cf->can_id = (id_xcan & XCAN_IDR_ID1_MASK) >> 3;
++		cf->can_id |= (id_xcan & XCAN_IDR_ID2_MASK) >>
++				XCAN_IDR_ID2_SHIFT;
++		cf->can_id |= CAN_EFF_FLAG;
++		if (id_xcan & XCAN_IDR_RTR_MASK)
++			cf->can_id |= CAN_RTR_FLAG;
++	} else {
++		/* The received frame is a standard format frame */
++		cf->can_id = (id_xcan & XCAN_IDR_ID1_MASK) >>
++				XCAN_IDR_ID1_SHIFT;
++		if (!(dlc & XCAN_DLCR_EDL_MASK) && (id_xcan &
++					XCAN_IDR_SRR_MASK))
++			cf->can_id |= CAN_RTR_FLAG;
++	}
++
++	/* Check the frame received is FD or not*/
++	if (dlc & XCAN_DLCR_EDL_MASK) {
++		for (i = 0; i < cf->len; i += 4) {
++			dw_offset = XCANFD_FRAME_DW_OFFSET(frame_base) +
++					(dwindex * XCANFD_DW_BYTES);
++			data[0] = priv->read_reg(priv, dw_offset);
++			*(__be32 *)(cf->data + i) = cpu_to_be32(data[0]);
++			dwindex++;
++		}
++	} else {
++		for (i = 0; i < cf->len; i += 4) {
++			dw_offset = XCANFD_FRAME_DW_OFFSET(frame_base);
++			data[0] = priv->read_reg(priv, dw_offset + i);
++			*(__be32 *)(cf->data + i) = cpu_to_be32(data[0]);
++		}
++	}
++	stats->rx_bytes += cf->len;
++	stats->rx_packets++;
++	netif_receive_skb(skb);
++
++	return 1;
++}
++
++/**
++ * xcan_current_error_state - Get current error state from HW
++ * @ndev:	Pointer to net_device structure
++ *
++ * Checks the current CAN error state from the HW. Note that this
++ * only checks for ERROR_PASSIVE and ERROR_WARNING.
++ *
++ * Return:
++ * ERROR_PASSIVE or ERROR_WARNING if either is active, ERROR_ACTIVE
++ * otherwise.
++ */
++static enum can_state xcan_current_error_state(struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	u32 status = priv->read_reg(priv, XCAN_SR_OFFSET);
++
++	if ((status & XCAN_SR_ESTAT_MASK) == XCAN_SR_ESTAT_MASK)
++		return CAN_STATE_ERROR_PASSIVE;
++	else if (status & XCAN_SR_ERRWRN_MASK)
++		return CAN_STATE_ERROR_WARNING;
++	else
++		return CAN_STATE_ERROR_ACTIVE;
++}
++
++/**
++ * xcan_set_error_state - Set new CAN error state
++ * @ndev:	Pointer to net_device structure
++ * @new_state:	The new CAN state to be set
++ * @cf:		Error frame to be populated or NULL
++ *
++ * Set new CAN error state for the device, updating statistics and
++ * populating the error frame if given.
++ */
++static void xcan_set_error_state(struct net_device *ndev,
++				 enum can_state new_state,
++				 struct can_frame *cf)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	u32 ecr = priv->read_reg(priv, XCAN_ECR_OFFSET);
++	u32 txerr = ecr & XCAN_ECR_TEC_MASK;
++	u32 rxerr = (ecr & XCAN_ECR_REC_MASK) >> XCAN_ESR_REC_SHIFT;
++	enum can_state tx_state = txerr >= rxerr ? new_state : 0;
++	enum can_state rx_state = txerr <= rxerr ? new_state : 0;
++
++	/* non-ERROR states are handled elsewhere */
++	if (WARN_ON(new_state > CAN_STATE_ERROR_PASSIVE))
++		return;
++
++	can_change_state(ndev, cf, tx_state, rx_state);
++
++	if (cf) {
++		cf->data[6] = txerr;
++		cf->data[7] = rxerr;
++	}
++}
++
++/**
++ * xcan_update_error_state_after_rxtx - Update CAN error state after RX/TX
++ * @ndev:	Pointer to net_device structure
++ *
++ * If the device is in a ERROR-WARNING or ERROR-PASSIVE state, check if
++ * the performed RX/TX has caused it to drop to a lesser state and set
++ * the interface state accordingly.
++ */
++static void xcan_update_error_state_after_rxtx(struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	enum can_state old_state = priv->can.state;
++	enum can_state new_state;
++
++	/* changing error state due to successful frame RX/TX can only
++	 * occur from these states
++	 */
++	if (old_state != CAN_STATE_ERROR_WARNING &&
++	    old_state != CAN_STATE_ERROR_PASSIVE)
++		return;
++
++	new_state = xcan_current_error_state(ndev);
++
++	if (new_state != old_state) {
++		struct sk_buff *skb;
++		struct can_frame *cf;
++
++		skb = alloc_can_err_skb(ndev, &cf);
++
++		xcan_set_error_state(ndev, new_state, skb ? cf : NULL);
++
++		if (skb) {
++			struct net_device_stats *stats = &ndev->stats;
++
++			stats->rx_packets++;
++			stats->rx_bytes += cf->can_dlc;
++			netif_rx(skb);
++		}
++	}
++}
++
++/**
++ * xcan_err_interrupt - error frame Isr
++ * @ndev:	net_device pointer
++ * @isr:	interrupt status register value
++ *
++ * This is the CAN error interrupt and it will
++ * check the the type of error and forward the error
++ * frame to upper layers.
++ */
++static void xcan_err_interrupt(struct net_device *ndev, u32 isr)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	struct net_device_stats *stats = &ndev->stats;
++	struct can_frame cf = { };
++	u32 err_status;
++
++	err_status = priv->read_reg(priv, XCAN_ESR_OFFSET);
++	priv->write_reg(priv, XCAN_ESR_OFFSET, err_status);
++
++	if (isr & XCAN_IXR_BSOFF_MASK) {
++		priv->can.state = CAN_STATE_BUS_OFF;
++		priv->can.can_stats.bus_off++;
++		/* Leave device in Config Mode in bus-off state */
++		priv->write_reg(priv, XCAN_SRR_OFFSET, XCAN_SRR_RESET_MASK);
++		can_bus_off(ndev);
++		cf.can_id |= CAN_ERR_BUSOFF;
++	} else {
++		enum can_state new_state = xcan_current_error_state(ndev);
++
++		if (new_state != priv->can.state)
++			xcan_set_error_state(ndev, new_state, &cf);
++	}
++
++	/* Check for Arbitration lost interrupt */
++	if (isr & XCAN_IXR_ARBLST_MASK) {
++		priv->can.can_stats.arbitration_lost++;
++		cf.can_id |= CAN_ERR_LOSTARB;
++		cf.data[0] = CAN_ERR_LOSTARB_UNSPEC;
++	}
++
++	/* Check for RX FIFO Overflow interrupt */
++	if (isr & XCAN_IXR_RXOFLW_MASK) {
++		stats->rx_over_errors++;
++		stats->rx_errors++;
++		cf.can_id |= CAN_ERR_CRTL;
++		cf.data[1] |= CAN_ERR_CRTL_RX_OVERFLOW;
++	}
++
++	/* Check for RX Match Not Finished interrupt */
++	if (isr & XCAN_IXR_RXMNF_MASK) {
++		stats->rx_dropped++;
++		stats->rx_errors++;
++		netdev_err(ndev, "RX match not finished, frame discarded\n");
++		cf.can_id |= CAN_ERR_CRTL;
++		cf.data[1] |= CAN_ERR_CRTL_UNSPEC;
++	}
++
++	/* Check for error interrupt */
++	if (isr & XCAN_IXR_ERROR_MASK) {
++		bool berr_reporting = false;
++
++		if (priv->can.ctrlmode & CAN_CTRLMODE_BERR_REPORTING) {
++			berr_reporting = true;
++			cf.can_id |= CAN_ERR_PROT | CAN_ERR_BUSERROR;
++		}
++
++		/* Check for Ack error interrupt */
++		if (err_status & XCAN_ESR_ACKER_MASK) {
++			stats->tx_errors++;
++			if (berr_reporting) {
++				cf.can_id |= CAN_ERR_ACK;
++				cf.data[3] = CAN_ERR_PROT_LOC_ACK;
++			}
++		}
++
++		/* Check for Bit error interrupt */
++		if (err_status & XCAN_ESR_BERR_MASK) {
++			stats->tx_errors++;
++			if (berr_reporting) {
++				cf.can_id |= CAN_ERR_PROT;
++				cf.data[2] = CAN_ERR_PROT_BIT;
++			}
++		}
++
++		/* Check for Stuff error interrupt */
++		if (err_status & XCAN_ESR_STER_MASK) {
++			stats->rx_errors++;
++			if (berr_reporting) {
++				cf.can_id |= CAN_ERR_PROT;
++				cf.data[2] = CAN_ERR_PROT_STUFF;
++			}
++		}
++
++		/* Check for Form error interrupt */
++		if (err_status & XCAN_ESR_FMER_MASK) {
++			stats->rx_errors++;
++			if (berr_reporting) {
++				cf.can_id |= CAN_ERR_PROT;
++				cf.data[2] = CAN_ERR_PROT_FORM;
++			}
++		}
++
++		/* Check for CRC error interrupt */
++		if (err_status & XCAN_ESR_CRCER_MASK) {
++			stats->rx_errors++;
++			if (berr_reporting) {
++				cf.can_id |= CAN_ERR_PROT;
++				cf.data[3] = CAN_ERR_PROT_LOC_CRC_SEQ;
++			}
++		}
++		priv->can.can_stats.bus_error++;
++	}
++
++	if (cf.can_id) {
++		struct can_frame *skb_cf;
++		struct sk_buff *skb = alloc_can_err_skb(ndev, &skb_cf);
++
++		if (skb) {
++			skb_cf->can_id |= cf.can_id;
++			memcpy(skb_cf->data, cf.data, CAN_ERR_DLC);
++			stats->rx_packets++;
++			stats->rx_bytes += CAN_ERR_DLC;
++			netif_rx(skb);
++		}
++	}
++
++	netdev_dbg(ndev, "%s: error status register:0x%x\n",
++		   __func__, priv->read_reg(priv, XCAN_ESR_OFFSET));
++}
++
++/**
++ * xcan_state_interrupt - It will check the state of the CAN device
++ * @ndev:	net_device pointer
++ * @isr:	interrupt status register value
++ *
++ * This will checks the state of the CAN device
++ * and puts the device into appropriate state.
++ */
++static void xcan_state_interrupt(struct net_device *ndev, u32 isr)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++
++	/* Check for Sleep interrupt if set put CAN device in sleep state */
++	if (isr & XCAN_IXR_SLP_MASK)
++		priv->can.state = CAN_STATE_SLEEPING;
++
++	/* Check for Wake up interrupt if set put CAN device in Active state */
++	if (isr & XCAN_IXR_WKUP_MASK)
++		priv->can.state = CAN_STATE_ERROR_ACTIVE;
++}
++
++/**
++ * xcan_rx_fifo_get_next_frame - Get register offset of next RX frame
++ * @priv:	Driver private data structure
++ *
++ * Return: Register offset of the next frame in RX FIFO.
++ */
++static int xcan_rx_fifo_get_next_frame(struct xcan_priv *priv)
++{
++	int offset;
++
++	if (priv->devtype.flags & XCAN_FLAG_RX_FIFO_MULTI) {
++		u32 fsr, mask;
++
++		/* clear RXOK before the is-empty check so that any newly
++		 * received frame will reassert it without a race
++		 */
++		priv->write_reg(priv, XCAN_ICR_OFFSET, XCAN_IXR_RXOK_MASK);
++
++		fsr = priv->read_reg(priv, XCAN_FSR_OFFSET);
++
++		/* check if RX FIFO is empty */
++		if (priv->devtype.flags & XCAN_FLAG_CANFD_2)
++			mask = XCAN_2_FSR_FL_MASK;
++		else
++			mask = XCAN_FSR_FL_MASK;
++
++		if (!(fsr & mask))
++			return -ENOENT;
++
++		if (priv->devtype.flags & XCAN_FLAG_CANFD_2)
++			offset =
++			  XCAN_RXMSG_2_FRAME_OFFSET(fsr & XCAN_2_FSR_RI_MASK);
++		else
++			offset =
++			  XCAN_RXMSG_FRAME_OFFSET(fsr & XCAN_FSR_RI_MASK);
++
++	} else {
++		/* check if RX FIFO is empty */
++		if (!(priv->read_reg(priv, XCAN_ISR_OFFSET) &
++		      XCAN_IXR_RXNEMP_MASK))
++			return -ENOENT;
++
++		/* frames are read from a static offset */
++		offset = XCAN_RXFIFO_OFFSET;
++	}
++
++	return offset;
++}
++
++/**
++ * xcan_rx_poll - Poll routine for rx packets (NAPI)
++ * @napi:	napi structure pointer
++ * @quota:	Max number of rx packets to be processed.
++ *
++ * This is the poll routine for rx part.
++ * It will process the packets maximux quota value.
++ *
++ * Return: number of packets received
++ */
++static int xcan_rx_poll(struct napi_struct *napi, int quota)
++{
++	struct net_device *ndev = napi->dev;
++	struct xcan_priv *priv = netdev_priv(ndev);
++	u32 ier;
++	int work_done = 0;
++	int frame_offset;
++
++	while ((frame_offset = xcan_rx_fifo_get_next_frame(priv)) >= 0 &&
++	       (work_done < quota)) {
++		if (xcan_rx_int_mask(priv) & XCAN_IXR_RXOK_MASK)
++			work_done += xcanfd_rx(ndev, frame_offset);
++		else
++			work_done += xcan_rx(ndev, frame_offset);
++
++		if (priv->devtype.flags & XCAN_FLAG_RX_FIFO_MULTI)
++			/* increment read index */
++			priv->write_reg(priv, XCAN_FSR_OFFSET,
++					XCAN_FSR_IRI_MASK);
++		else
++			/* clear rx-not-empty (will actually clear only if
++			 * empty)
++			 */
++			priv->write_reg(priv, XCAN_ICR_OFFSET,
++					XCAN_IXR_RXNEMP_MASK);
++	}
++
++	if (work_done) {
++		can_led_event(ndev, CAN_LED_EVENT_RX);
++		xcan_update_error_state_after_rxtx(ndev);
++	}
++
++	if (work_done < quota) {
++		napi_complete_done(napi, work_done);
++		ier = priv->read_reg(priv, XCAN_IER_OFFSET);
++		ier |= xcan_rx_int_mask(priv);
++		priv->write_reg(priv, XCAN_IER_OFFSET, ier);
++	}
++	return work_done;
++}
++
++/**
++ * xcan_tx_interrupt - Tx Done Isr
++ * @ndev:	net_device pointer
++ * @isr:	Interrupt status register value
++ */
++static void xcan_tx_interrupt(struct net_device *ndev, u32 isr)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	struct net_device_stats *stats = &ndev->stats;
++	unsigned int frames_in_fifo;
++	int frames_sent = 1; /* TXOK => at least 1 frame was sent */
++	unsigned long flags;
++	int retries = 0;
++
++	/* Synchronize with xmit as we need to know the exact number
++	 * of frames in the FIFO to stay in sync due to the TXFEMP
++	 * handling.
++	 * This also prevents a race between netif_wake_queue() and
++	 * netif_stop_queue().
++	 */
++	spin_lock_irqsave(&priv->tx_lock, flags);
++
++	frames_in_fifo = priv->tx_head - priv->tx_tail;
++
++	if (WARN_ON_ONCE(frames_in_fifo == 0)) {
++		/* clear TXOK anyway to avoid getting back here */
++		priv->write_reg(priv, XCAN_ICR_OFFSET, XCAN_IXR_TXOK_MASK);
++		spin_unlock_irqrestore(&priv->tx_lock, flags);
++		return;
++	}
++
++	/* Check if 2 frames were sent (TXOK only means that at least 1
++	 * frame was sent).
++	 */
++	if (frames_in_fifo > 1) {
++		WARN_ON(frames_in_fifo > priv->tx_max);
++
++		/* Synchronize TXOK and isr so that after the loop:
++		 * (1) isr variable is up-to-date at least up to TXOK clear
++		 *     time. This avoids us clearing a TXOK of a second frame
++		 *     but not noticing that the FIFO is now empty and thus
++		 *     marking only a single frame as sent.
++		 * (2) No TXOK is left. Having one could mean leaving a
++		 *     stray TXOK as we might process the associated frame
++		 *     via TXFEMP handling as we read TXFEMP *after* TXOK
++		 *     clear to satisfy (1).
++		 */
++		while ((isr & XCAN_IXR_TXOK_MASK) &&
++		       !WARN_ON(++retries == 100)) {
++			priv->write_reg(priv, XCAN_ICR_OFFSET,
++					XCAN_IXR_TXOK_MASK);
++			isr = priv->read_reg(priv, XCAN_ISR_OFFSET);
++		}
++
++		if (isr & XCAN_IXR_TXFEMP_MASK) {
++			/* nothing in FIFO anymore */
++			frames_sent = frames_in_fifo;
++		}
++	} else {
++		/* single frame in fifo, just clear TXOK */
++		priv->write_reg(priv, XCAN_ICR_OFFSET, XCAN_IXR_TXOK_MASK);
++	}
++
++	while (frames_sent--) {
++		stats->tx_bytes += can_get_echo_skb(ndev, priv->tx_tail %
++						    priv->tx_max);
++		priv->tx_tail++;
++		stats->tx_packets++;
++	}
++
++	netif_wake_queue(ndev);
++
++	spin_unlock_irqrestore(&priv->tx_lock, flags);
++
++	can_led_event(ndev, CAN_LED_EVENT_TX);
++	xcan_update_error_state_after_rxtx(ndev);
++}
++
++/**
++ * xcan_interrupt - CAN Isr
++ * @irq:	irq number
++ * @dev_id:	device id poniter
++ *
++ * This is the xilinx CAN Isr. It checks for the type of interrupt
++ * and invokes the corresponding ISR.
++ *
++ * Return:
++ * IRQ_NONE - If CAN device is in sleep mode, IRQ_HANDLED otherwise
++ */
++static irqreturn_t xcan_interrupt(int irq, void *dev_id)
++{
++	struct net_device *ndev = (struct net_device *)dev_id;
++	struct xcan_priv *priv = netdev_priv(ndev);
++	u32 isr, ier;
++	u32 isr_errors;
++	u32 rx_int_mask = xcan_rx_int_mask(priv);
++
++	/* Get the interrupt status from Xilinx CAN */
++	isr = priv->read_reg(priv, XCAN_ISR_OFFSET);
++	if (!isr)
++		return IRQ_NONE;
++
++	/* Check for the type of interrupt and Processing it */
++	if (isr & (XCAN_IXR_SLP_MASK | XCAN_IXR_WKUP_MASK)) {
++		priv->write_reg(priv, XCAN_ICR_OFFSET, (XCAN_IXR_SLP_MASK |
++				XCAN_IXR_WKUP_MASK));
++		xcan_state_interrupt(ndev, isr);
++	}
++
++	/* Check for Tx interrupt and Processing it */
++	if (isr & XCAN_IXR_TXOK_MASK)
++		xcan_tx_interrupt(ndev, isr);
++
++	/* Check for the type of error interrupt and Processing it */
++	isr_errors = isr & (XCAN_IXR_ERROR_MASK | XCAN_IXR_RXOFLW_MASK |
++			    XCAN_IXR_BSOFF_MASK | XCAN_IXR_ARBLST_MASK |
++			    XCAN_IXR_RXMNF_MASK);
++	if (isr_errors) {
++		priv->write_reg(priv, XCAN_ICR_OFFSET, isr_errors);
++		xcan_err_interrupt(ndev, isr);
++	}
++
++	/* Check for the type of receive interrupt and Processing it */
++	if (isr & rx_int_mask) {
++		ier = priv->read_reg(priv, XCAN_IER_OFFSET);
++		ier &= ~rx_int_mask;
++		priv->write_reg(priv, XCAN_IER_OFFSET, ier);
++		napi_schedule(&priv->napi);
++	}
++	return IRQ_HANDLED;
++}
++
++/**
++ * xcan_chip_stop - Driver stop routine
++ * @ndev:	Pointer to net_device structure
++ *
++ * This is the drivers stop routine. It will disable the
++ * interrupts and put the device into configuration mode.
++ */
++static void xcan_chip_stop(struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++
++	/* Disable interrupts and leave the can in configuration mode */
++	set_reset_mode(ndev);
++	priv->can.state = CAN_STATE_STOPPED;
++}
++
++/**
++ * xcan_open - Driver open routine
++ * @ndev:	Pointer to net_device structure
++ *
++ * This is the driver open routine.
++ * Return: 0 on success and failure value on error
++ */
++static int xcan_open(struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	int ret;
++
++	ret = pm_runtime_get_sync(priv->dev);
++	if (ret < 0) {
++		netdev_err(ndev, "%s: pm_runtime_get failed(%d)\n",
++			   __func__, ret);
++		return ret;
++	}
++
++	ret = request_irq(ndev->irq, xcan_interrupt, priv->irq_flags,
++			  ndev->name, ndev);
++	if (ret < 0) {
++		netdev_err(ndev, "irq allocation for CAN failed\n");
++		goto err;
++	}
++
++	/* Set chip into reset mode */
++	ret = set_reset_mode(ndev);
++	if (ret < 0) {
++		netdev_err(ndev, "mode resetting failed!\n");
++		goto err_irq;
++	}
++
++	/* Common open */
++	ret = open_candev(ndev);
++	if (ret)
++		goto err_irq;
++
++	ret = xcan_chip_start(ndev);
++	if (ret < 0) {
++		netdev_err(ndev, "xcan_chip_start failed!\n");
++		goto err_candev;
++	}
++
++	can_led_event(ndev, CAN_LED_EVENT_OPEN);
++	napi_enable(&priv->napi);
++	netif_start_queue(ndev);
++
++	return 0;
++
++err_candev:
++	close_candev(ndev);
++err_irq:
++	free_irq(ndev->irq, ndev);
++err:
++	pm_runtime_put(priv->dev);
++
++	return ret;
++}
++
++/**
++ * xcan_close - Driver close routine
++ * @ndev:	Pointer to net_device structure
++ *
++ * Return: 0 always
++ */
++static int xcan_close(struct net_device *ndev)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++
++	netif_stop_queue(ndev);
++	napi_disable(&priv->napi);
++	xcan_chip_stop(ndev);
++	free_irq(ndev->irq, ndev);
++	close_candev(ndev);
++
++	can_led_event(ndev, CAN_LED_EVENT_STOP);
++	pm_runtime_put(priv->dev);
++
++	return 0;
++}
++
++/**
++ * xcan_get_berr_counter - error counter routine
++ * @ndev:	Pointer to net_device structure
++ * @bec:	Pointer to can_berr_counter structure
++ *
++ * This is the driver error counter routine.
++ * Return: 0 on success and failure value on error
++ */
++static int xcan_get_berr_counter(const struct net_device *ndev,
++				 struct can_berr_counter *bec)
++{
++	struct xcan_priv *priv = netdev_priv(ndev);
++	int ret;
++
++	ret = pm_runtime_get_sync(priv->dev);
++	if (ret < 0) {
++		netdev_err(ndev, "%s: pm_runtime_get failed(%d)\n",
++			   __func__, ret);
++		return ret;
++	}
++
++	bec->txerr = priv->read_reg(priv, XCAN_ECR_OFFSET) & XCAN_ECR_TEC_MASK;
++	bec->rxerr = ((priv->read_reg(priv, XCAN_ECR_OFFSET) &
++			XCAN_ECR_REC_MASK) >> XCAN_ESR_REC_SHIFT);
++
++	pm_runtime_put(priv->dev);
++
++	return 0;
++}
++
++static const struct net_device_ops xcan_netdev_ops = {
++	.ndo_open	= xcan_open,
++	.ndo_stop	= xcan_close,
++	.ndo_start_xmit	= xcan_start_xmit,
++	.ndo_change_mtu	= can_change_mtu,
++};
++
++/**
++ * xcan_suspend - Suspend method for the driver
++ * @dev:	Address of the device structure
++ *
++ * Put the driver into low power mode.
++ * Return: 0 on success and failure value on error
++ */
++static int __maybe_unused xcan_suspend(struct device *dev)
++{
++	struct net_device *ndev = dev_get_drvdata(dev);
++
++	if (netif_running(ndev)) {
++		netif_stop_queue(ndev);
++		netif_device_detach(ndev);
++		xcan_chip_stop(ndev);
++	}
++
++	return pm_runtime_force_suspend(dev);
++}
++
++/**
++ * xcan_resume - Resume from suspend
++ * @dev:	Address of the device structure
++ *
++ * Resume operation after suspend.
++ * Return: 0 on success and failure value on error
++ */
++static int __maybe_unused xcan_resume(struct device *dev)
++{
++	struct net_device *ndev = dev_get_drvdata(dev);
++	int ret;
++
++	ret = pm_runtime_force_resume(dev);
++	if (ret) {
++		dev_err(dev, "pm_runtime_force_resume failed on resume\n");
++		return ret;
++	}
++
++	if (netif_running(ndev)) {
++		ret = xcan_chip_start(ndev);
++		if (ret) {
++			dev_err(dev, "xcan_chip_start failed on resume\n");
++			return ret;
++		}
++
++		netif_device_attach(ndev);
++		netif_start_queue(ndev);
++	}
++
++	return 0;
++}
++
++/**
++ * xcan_runtime_suspend - Runtime suspend method for the driver
++ * @dev:	Address of the device structure
++ *
++ * Put the driver into low power mode.
++ * Return: 0 always
++ */
++static int __maybe_unused xcan_runtime_suspend(struct device *dev)
++{
++	struct net_device *ndev = dev_get_drvdata(dev);
++	struct xcan_priv *priv = netdev_priv(ndev);
++
++	clk_disable_unprepare(priv->bus_clk);
++	clk_disable_unprepare(priv->can_clk);
++
++	return 0;
++}
++
++/**
++ * xcan_runtime_resume - Runtime resume from suspend
++ * @dev:	Address of the device structure
++ *
++ * Resume operation after suspend.
++ * Return: 0 on success and failure value on error
++ */
++static int __maybe_unused xcan_runtime_resume(struct device *dev)
++{
++	struct net_device *ndev = dev_get_drvdata(dev);
++	struct xcan_priv *priv = netdev_priv(ndev);
++	int ret;
++
++	ret = clk_prepare_enable(priv->bus_clk);
++	if (ret) {
++		dev_err(dev, "Cannot enable clock.\n");
++		return ret;
++	}
++	ret = clk_prepare_enable(priv->can_clk);
++	if (ret) {
++		dev_err(dev, "Cannot enable clock.\n");
++		clk_disable_unprepare(priv->bus_clk);
++		return ret;
++	}
++
++	return 0;
++}
++
++static const struct dev_pm_ops xcan_dev_pm_ops = {
++	SET_SYSTEM_SLEEP_PM_OPS(xcan_suspend, xcan_resume)
++	SET_RUNTIME_PM_OPS(xcan_runtime_suspend, xcan_runtime_resume, NULL)
++};
++
++static const struct xcan_devtype_data xcan_zynq_data = {
++	.cantype = XZYNQ_CANPS,
++	.flags = XCAN_FLAG_TXFEMP,
++	.bittiming_const = &xcan_bittiming_const,
++	.btr_ts2_shift = XCAN_BTR_TS2_SHIFT,
++	.btr_sjw_shift = XCAN_BTR_SJW_SHIFT,
++	.bus_clk_name = "pclk",
++};
++
++static const struct xcan_devtype_data xcan_axi_data = {
++	.cantype = XAXI_CAN,
++	.bittiming_const = &xcan_bittiming_const,
++	.btr_ts2_shift = XCAN_BTR_TS2_SHIFT,
++	.btr_sjw_shift = XCAN_BTR_SJW_SHIFT,
++	.bus_clk_name = "s_axi_aclk",
++};
++
++static const struct xcan_devtype_data xcan_canfd_data = {
++	.cantype = XAXI_CANFD,
++	.flags = XCAN_FLAG_EXT_FILTERS |
++		 XCAN_FLAG_RXMNF |
++		 XCAN_FLAG_TX_MAILBOXES |
++		 XCAN_FLAG_RX_FIFO_MULTI,
++	.bittiming_const = &xcan_bittiming_const_canfd,
++	.btr_ts2_shift = XCAN_BTR_TS2_SHIFT_CANFD,
++	.btr_sjw_shift = XCAN_BTR_SJW_SHIFT_CANFD,
++	.bus_clk_name = "s_axi_aclk",
++};
++
++static const struct xcan_devtype_data xcan_canfd2_data = {
++	.cantype = XAXI_CANFD_2_0,
++	.flags = XCAN_FLAG_EXT_FILTERS |
++		 XCAN_FLAG_RXMNF |
++		 XCAN_FLAG_TX_MAILBOXES |
++		 XCAN_FLAG_CANFD_2 |
++		 XCAN_FLAG_RX_FIFO_MULTI,
++	.bittiming_const = &xcan_bittiming_const_canfd2,
++	.btr_ts2_shift = XCAN_BTR_TS2_SHIFT_CANFD,
++	.btr_sjw_shift = XCAN_BTR_SJW_SHIFT_CANFD,
++	.bus_clk_name = "s_axi_aclk",
++};
++
++/* Match table for OF platform binding */
++static const struct of_device_id xcan_of_match[] = {
++	{ .compatible = "xlnx,zynq-can-1.0", .data = &xcan_zynq_data },
++	{ .compatible = "xlnx,axi-can-1.00.a", .data = &xcan_axi_data },
++	{ .compatible = "xlnx,canfd-1.0", .data = &xcan_canfd_data },
++	{ .compatible = "xlnx,canfd-2.0", .data = &xcan_canfd2_data },
++	{ /* end of list */ },
++};
++MODULE_DEVICE_TABLE(of, xcan_of_match);
++
++/**
++ * xcan_probe - Platform registration call
++ * @pdev:	Handle to the platform device structure
++ *
++ * This function does all the memory allocation and registration for the CAN
++ * device.
++ *
++ * Return: 0 on success and failure value on error
++ */
++static int xcan_probe(struct platform_device *pdev)
++{
++	struct net_device *ndev;
++	struct xcan_priv *priv;
++	const struct of_device_id *of_id;
++	const struct xcan_devtype_data *devtype = &xcan_axi_data;
++	void __iomem *addr;
++	int ret;
++	int rx_max, tx_max;
++	int hw_tx_max, hw_rx_max;
++	const char *hw_tx_max_property;
++
++	/* Get the virtual base address for the device */
++	addr = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(addr)) {
++		ret = PTR_ERR(addr);
++		goto err;
++	}
++
++	of_id = of_match_device(xcan_of_match, &pdev->dev);
++	if (of_id && of_id->data)
++		devtype = of_id->data;
++
++	hw_tx_max_property = devtype->flags & XCAN_FLAG_TX_MAILBOXES ?
++			     "tx-mailbox-count" : "tx-fifo-depth";
++
++	ret = of_property_read_u32(pdev->dev.of_node, hw_tx_max_property,
++				   &hw_tx_max);
++	if (ret < 0) {
++		dev_err(&pdev->dev, "missing %s property\n",
++			hw_tx_max_property);
++		goto err;
++	}
++
++	ret = of_property_read_u32(pdev->dev.of_node, "rx-fifo-depth",
++				   &hw_rx_max);
++	if (ret < 0) {
++		dev_err(&pdev->dev,
++			"missing rx-fifo-depth property (mailbox mode is not supported)\n");
++		goto err;
++	}
++
++	/* With TX FIFO:
++	 *
++	 * There is no way to directly figure out how many frames have been
++	 * sent when the TXOK interrupt is processed. If TXFEMP
++	 * is supported, we can have 2 frames in the FIFO and use TXFEMP
++	 * to determine if 1 or 2 frames have been sent.
++	 * Theoretically we should be able to use TXFWMEMP to determine up
++	 * to 3 frames, but it seems that after putting a second frame in the
++	 * FIFO, with watermark at 2 frames, it can happen that TXFWMEMP (less
++	 * than 2 frames in FIFO) is set anyway with no TXOK (a frame was
++	 * sent), which is not a sensible state - possibly TXFWMEMP is not
++	 * completely synchronized with the rest of the bits?
++	 *
++	 * With TX mailboxes:
++	 *
++	 * HW sends frames in CAN ID priority order. To preserve FIFO ordering
++	 * we submit frames one at a time.
++	 */
++	if (!(devtype->flags & XCAN_FLAG_TX_MAILBOXES) &&
++	    (devtype->flags & XCAN_FLAG_TXFEMP))
++		tx_max = min(hw_tx_max, 2);
++	else
++		tx_max = 1;
++
++	rx_max = hw_rx_max;
++
++	/* Create a CAN device instance */
++	ndev = alloc_candev(sizeof(struct xcan_priv), tx_max);
++	if (!ndev)
++		return -ENOMEM;
++
++	priv = netdev_priv(ndev);
++	priv->dev = &pdev->dev;
++	priv->can.bittiming_const = devtype->bittiming_const;
++	priv->can.do_set_mode = xcan_do_set_mode;
++	priv->can.do_get_berr_counter = xcan_get_berr_counter;
++	priv->can.ctrlmode_supported = CAN_CTRLMODE_LOOPBACK |
++					CAN_CTRLMODE_BERR_REPORTING;
++
++	if (devtype->cantype == XAXI_CANFD)
++		priv->can.data_bittiming_const =
++			&xcan_data_bittiming_const_canfd;
++
++	if (devtype->cantype == XAXI_CANFD_2_0)
++		priv->can.data_bittiming_const =
++			&xcan_data_bittiming_const_canfd2;
++
++	if (devtype->cantype == XAXI_CANFD ||
++	    devtype->cantype == XAXI_CANFD_2_0)
++		priv->can.ctrlmode_supported |= CAN_CTRLMODE_FD;
++
++	priv->reg_base = addr;
++	priv->tx_max = tx_max;
++	priv->devtype = *devtype;
++	spin_lock_init(&priv->tx_lock);
++
++	/* Get IRQ for the device */
++	ndev->irq = platform_get_irq(pdev, 0);
++	ndev->flags |= IFF_ECHO;	/* We support local echo */
++
++	platform_set_drvdata(pdev, ndev);
++	SET_NETDEV_DEV(ndev, &pdev->dev);
++	ndev->netdev_ops = &xcan_netdev_ops;
++
++	/* Getting the CAN can_clk info */
++	priv->can_clk = devm_clk_get(&pdev->dev, "can_clk");
++	if (IS_ERR(priv->can_clk)) {
++		if (PTR_ERR(priv->can_clk) != -EPROBE_DEFER)
++			dev_err(&pdev->dev, "Device clock not found.\n");
++		ret = PTR_ERR(priv->can_clk);
++		goto err_free;
++	}
++
++	priv->bus_clk = devm_clk_get(&pdev->dev, devtype->bus_clk_name);
++	if (IS_ERR(priv->bus_clk)) {
++		if (PTR_ERR(priv->bus_clk) != -EPROBE_DEFER)
++			dev_err(&pdev->dev, "bus clock not found\n");
++		ret = PTR_ERR(priv->bus_clk);
++		goto err_free;
++	}
++
++	priv->write_reg = xcan_write_reg_le;
++	priv->read_reg = xcan_read_reg_le;
++
++	pm_runtime_enable(&pdev->dev);
++	ret = pm_runtime_get_sync(&pdev->dev);
++	if (ret < 0) {
++		netdev_err(ndev, "%s: pm_runtime_get failed(%d)\n",
++			   __func__, ret);
++		goto err_pmdisable;
++	}
++
++	if (priv->read_reg(priv, XCAN_SR_OFFSET) != XCAN_SR_CONFIG_MASK) {
++		priv->write_reg = xcan_write_reg_be;
++		priv->read_reg = xcan_read_reg_be;
++	}
++
++	priv->can.clock.freq = clk_get_rate(priv->can_clk);
++
++	netif_napi_add(ndev, &priv->napi, xcan_rx_poll, rx_max);
++
++	ret = register_candev(ndev);
++	if (ret) {
++		dev_err(&pdev->dev, "fail to register failed (err=%d)\n", ret);
++		goto err_disableclks;
++	}
++
++	devm_can_led_init(ndev);
++
++	pm_runtime_put(&pdev->dev);
++
++	if (priv->devtype.flags & XCAN_FLAG_CANFD_2) {
++		priv->write_reg(priv, XCAN_AFR_2_ID_OFFSET, 0x00000000);
++		priv->write_reg(priv, XCAN_AFR_2_MASK_OFFSET, 0x00000000);
++	}
++
++	netdev_dbg(ndev, "reg_base=0x%p irq=%d clock=%d, tx buffers: actual %d, using %d\n",
++		   priv->reg_base, ndev->irq, priv->can.clock.freq,
++		   hw_tx_max, priv->tx_max);
++
++	return 0;
++
++err_disableclks:
++	pm_runtime_put(priv->dev);
++err_pmdisable:
++	pm_runtime_disable(&pdev->dev);
++err_free:
++	free_candev(ndev);
++err:
++	return ret;
++}
++
++/**
++ * xcan_remove - Unregister the device after releasing the resources
++ * @pdev:	Handle to the platform device structure
++ *
++ * This function frees all the resources allocated to the device.
++ * Return: 0 always
++ */
++static int xcan_remove(struct platform_device *pdev)
++{
++	struct net_device *ndev = platform_get_drvdata(pdev);
++	struct xcan_priv *priv = netdev_priv(ndev);
++
++	unregister_candev(ndev);
++	pm_runtime_disable(&pdev->dev);
++	netif_napi_del(&priv->napi);
++	free_candev(ndev);
++
++	return 0;
++}
++
++static struct platform_driver xcan_driver = {
++	.probe = xcan_probe,
++	.remove	= xcan_remove,
++	.driver	= {
++		.name = DRIVER_NAME,
++		.pm = &xcan_dev_pm_ops,
++		.of_match_table	= xcan_of_match,
++	},
++};
++
++module_platform_driver(xcan_driver);
++
++MODULE_LICENSE("GPL");
++MODULE_AUTHOR("Xilinx Inc");
++MODULE_DESCRIPTION("Xilinx CAN interface");
+\ No newline at end of file
+-- 
+2.56.1
+

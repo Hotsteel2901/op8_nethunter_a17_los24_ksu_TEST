@@ -1,0 +1,176 @@
+From 6ce1ba2420e68aaec09c019ca555f00c9fae3fa4 Mon Sep 17 00:00:00 2001
+From: OnePlus8-LOS24-NetHunter <nethunter@oneplus8.local>
+Date: Wed, 30 Dec 2026 08:53:59 +0000
+Subject: [PATCH] oneplus8-los24: universal multi-manager (SukiSU
+ Nova/KSUN/RKSU/WKSU/MKSU), KSUN IOCTL shim, and 4.19 post-execve TIF fix
+
+---
+ kernel/feature/sucompat.c     |  9 ++++----
+ kernel/manager/apk_sign.c     |  7 +++++++
+ kernel/manager/manager_sign.h | 20 ++++++++++++++++++
+ kernel/supercall/dispatch.c   | 39 +++++++++++++++++++++++++++++++++++
+ uapi/supercall.h              | 10 +++++++++
+ 5 files changed, 80 insertions(+), 5 deletions(-)
+
+diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
+index 8159d66a..6875813a 100644
+--- a/kernel/feature/sucompat.c
++++ b/kernel/feature/sucompat.c
+@@ -372,16 +372,15 @@ static inline int do_ksu_handle_execveat_sucompat(int *fd, const char *filename,
+ // fd, filename, argv, envp, flags and retval were NOT provided in bprm_committed_creds (KSU_COMPAT_NO_POST_EXECVE_HOOK)!
+ int ksu_handle_post_execve_common(int *fd, const char **filename, void *argv, void *envp, int *flags, int *retval)
+ {
+-    if (likely(!test_thread_flag(TIF_PROC_IN_KSU_EXECVE))) {
++    if (likely(!test_and_clear_thread_flag(TIF_PROC_IN_KSU_EXECVE))) {
+         return -EINVAL;
+     }
++    if (retval && *retval != 0) {
++        return *retval;
++    }
+ #ifndef KSU_COMPAT_HAS_SUSFS_INSTALL_SU_FD_DIRECT_CALL
+     ksu_install_su_fd();
+ #endif
+-    // #ifdef KSU_COMPAT_NO_POST_EXECVE_HOOK
+-    //     return 0;
+-    // #endif
+-    // TODO Implement tmpfd of ksud when KSU_COMPAT_NO_POST_EXECVE_HOOK is not defined
+     return 0;
+ }
+ 
+diff --git a/kernel/manager/apk_sign.c b/kernel/manager/apk_sign.c
+index 81ee1810..d946f788 100644
+--- a/kernel/manager/apk_sign.c
++++ b/kernel/manager/apk_sign.c
+@@ -41,6 +41,13 @@ static apk_sign_key_t apk_sign_keys[] = {
+ #ifdef CONFIG_KSU_MULTI_MANAGER_SUPPORT
+     { EXPECTED_SIZE_OFFICIAL, EXPECTED_HASH_OFFICIAL }, // tiann/KernelSU
+     { EXPECTED_SIZE_KOWX712, EXPECTED_HASH_KOWX712 }, // KOWX712/KernelSU
++    { EXPECTED_SIZE_SUKISU_NOVA, EXPECTED_HASH_SUKISU_NOVA }, // SukiSU-Nova
++    { EXPECTED_SIZE_SUKISU_ULTRA, EXPECTED_HASH_SUKISU_ULTRA }, // SukiSU-Ultra
++    { EXPECTED_SIZE_KSUN, EXPECTED_HASH_KSUN }, // KernelSU-Next
++    { EXPECTED_SIZE_RKSU, EXPECTED_HASH_RKSU }, // RKSU
++    { EXPECTED_SIZE_WKSU, EXPECTED_HASH_WKSU }, // WKSU
++    { EXPECTED_SIZE_MKSU, EXPECTED_HASH_MKSU }, // MKSU
++    { EXPECTED_SIZE_MIDORI, EXPECTED_HASH_MIDORI }, // Midori
+ #ifdef EXPECTED_SIZE
+     { EXPECTED_SIZE, EXPECTED_HASH }, // Custom
+ #endif
+diff --git a/kernel/manager/manager_sign.h b/kernel/manager/manager_sign.h
+index a940135d..e7873972 100644
+--- a/kernel/manager/manager_sign.h
++++ b/kernel/manager/manager_sign.h
+@@ -13,6 +13,26 @@
+ #define EXPECTED_SIZE_KOWX712 0x375
+ #define EXPECTED_HASH_KOWX712 "484fcba6e6c43b1fb09700633bf2fb4758f13cb0b2f4457b80d075084b26c588"
+ 
++// SukiSU-Nova/SukiSU-Nova (Nova v3+ & Legacy Ultra)
++#define EXPECTED_SIZE_SUKISU_NOVA 0x35c
++#define EXPECTED_HASH_SUKISU_NOVA "56695cfa454a72060641830a5c64297aaf3f21f8d55db4a21f83d9ab5be0cd19"
++#define EXPECTED_SIZE_SUKISU_ULTRA 0x35c
++#define EXPECTED_HASH_SUKISU_ULTRA "947ae944f3de4ed4c21a7e4f7953ecf351bfa2b36239da37a34111ad29993eef"
++
++// KernelSU-Next/KernelSU-Next
++#define EXPECTED_SIZE_KSUN 0x3e6
++#define EXPECTED_HASH_KSUN "79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7"
++
++// RKSU / WKSU / MKSU / Midori
++#define EXPECTED_SIZE_RKSU 0x396
++#define EXPECTED_HASH_RKSU "f415f4ed9435427e1fdf7f1fccd4dbc07b3d6b8751e4dbcec6f19671f427870b"
++#define EXPECTED_SIZE_WKSU 0x381
++#define EXPECTED_HASH_WKSU "52d52d8c8bfbe53dc2b6ff1c613184e2c03013e090fe8905d8e3d5dc2658c2e4"
++#define EXPECTED_SIZE_MKSU 384
++#define EXPECTED_HASH_MKSU "7e0c6d7278a3bb8e364e0fcba95afaf3666cf5ff3c245a3b63c8833bd0445cc4"
++#define EXPECTED_SIZE_MIDORI 0x0368
++#define EXPECTED_HASH_MIDORI "b9ee6759de4794f954883458b722b97ae6527cb7709a051db9a2348c0eea1e42"
++
+ typedef struct {
+     unsigned size;
+     const char *sha256;
+diff --git a/kernel/supercall/dispatch.c b/kernel/supercall/dispatch.c
+index ac798e8d..0e3cd17a 100644
+--- a/kernel/supercall/dispatch.c
++++ b/kernel/supercall/dispatch.c
+@@ -993,6 +993,33 @@ out:
+ }
+ 
+ // 100. GET_FULL_VERSION - Get full version string
++static int do_get_hook_mode(void __user *arg)
++{
++    struct ksu_get_hook_mode_cmd cmd = { 0 };
++#if defined(CONFIG_KSU_TRACEPOINT_HOOK)
++    const char *mode = "Tracepoint";
++#elif defined(CONFIG_KSU_MANUAL_HOOK)
++    const char *mode = "Manual";
++#elif defined(CONFIG_KSU_SUSFS)
++    const char *mode = "Inline";
++#else
++    const char *mode = "Unknown";
++#endif
++    strscpy(cmd.mode, mode, sizeof(cmd.mode));
++    if (copy_to_user(arg, &cmd, sizeof(cmd)))
++        return -EFAULT;
++    return 0;
++}
++
++static int do_get_version_tag(void __user *arg)
++{
++    struct ksu_get_version_tag_cmd cmd = { 0 };
++    strscpy(cmd.tag, KSU_VERSION_FULL, sizeof(cmd.tag));
++    if (copy_to_user(arg, &cmd, sizeof(cmd)))
++        return -EFAULT;
++    return 0;
++}
++
+ static int do_get_full_version(void __user *arg)
+ {
+     struct ksu_get_full_version_cmd cmd = { 0 };
+@@ -1380,6 +1407,18 @@ static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
+         .perm_check = manager_or_root
+     },
+     // downstream begin
++    {
++        .cmd = KSU_IOCTL_GET_HOOK_MODE,
++        .name = "GET_HOOK_MODE",
++        .handler = do_get_hook_mode,
++        .perm_check = manager_or_root
++    },
++    {
++        .cmd = KSU_IOCTL_GET_VERSION_TAG,
++        .name = "GET_VERSION_TAG",
++        .handler = do_get_version_tag,
++        .perm_check = manager_or_root
++    },
+     { 
+         .cmd = KSU_IOCTL_GET_FULL_VERSION,
+         .name = "GET_FULL_VERSION",
+diff --git a/uapi/supercall.h b/uapi/supercall.h
+index 8002b9f7..99b98767 100644
+--- a/uapi/supercall.h
++++ b/uapi/supercall.h
+@@ -237,6 +237,14 @@ struct ksu_lookup_symbols_cmd {
+ DEFINE_KSU_UAPI_CONST(__u32, KSU_LOOKUP_SYMBOLS_MAX, 1024)
+ 
+ // Downstream supercall struct
++struct ksu_get_hook_mode_cmd {
++    char mode[16]; // Output: hook mode string (KernelSU-Next compat)
++};
++
++struct ksu_get_version_tag_cmd {
++    char tag[32]; // Output: version tag string (KernelSU-Next compat)
++};
++
+ struct ksu_get_full_version_cmd {
+     char version_full[KSU_FULL_VERSION_STRING]; // Output: full version string
+ };
+@@ -310,6 +318,8 @@ DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_GET_UID_POLICY_SNAPSHOT, _IOWR('K', 24, s
+ DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_GET_UID_POLICY_EVENT_FD, _IOW('K', 25, struct ksu_get_uid_policy_event_fd_cmd))
+ 
+ // Downstream add IOCTL command definitions
++DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_GET_HOOK_MODE, _IOC(_IOC_READ, 'K', 98, 0))
++DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_GET_VERSION_TAG, _IOC(_IOC_READ, 'K', 99, 0))
+ DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_GET_FULL_VERSION, _IOC(_IOC_READ, 'K', 100, 0))
+ DEFINE_KSU_UAPI_CONST(__u32, KSU_IOCTL_HOOK_TYPE, _IOC(_IOC_READ, 'K', 101, 0))
+ // 102 = ENABLE_KPM (KernelPatch Module),deprecated
+-- 
+2.56.1
+

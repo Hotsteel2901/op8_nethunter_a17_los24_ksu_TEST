@@ -1,0 +1,6 @@
+id=nethunter_oneplus8_los24
+name=Kali NetHunter — OnePlus 8 (LineageOS 24.0 / KSU Unified)
+version=2026.4-los24-op8
+versionCode=20260401
+author=OnePlus8-LOS24-NH
+description=Full Kali NetHunter userspace, Android 17 SELinux rules, QCA6390 monitor/injection CLI, DWC3 ConfigFS HID/USB Arsenal, Global-Mount-NS bootkali wrappers, BusyBox_NH, and external Wi-Fi/BT/SDR firmware. Compatible with KernelSU v3, SukiSU Nova, BakaSU, KernelSU-Next, APatch, and Magisk.

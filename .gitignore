@@ -1,0 +1,9 @@
+/out/
+/dist/
+/sources/
+/ksu/
+.ccache/
+releases/*.zip
+releases/*.tar.zst
+releases/*.img
+*.log
