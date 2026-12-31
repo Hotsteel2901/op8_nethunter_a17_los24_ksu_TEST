@@ -44,23 +44,25 @@ do.cleanup=1
 do.cleanuponabort=0
 device.name1=OnePlus8
 device.name2=instantnoodle
-device.name3=OnePlus8Pro
-device.name4=instantnoodlep
-device.name5=instantnoodlev
-device.name6=OnePlus8T
-device.name7=kebab
-device.name8=kebabt
-device.name9=kona
-supported.versions=14 - 17
+device.name3=OP4A89
+device.name4=OnePlus8Pro
+device.name5=instantnoodlep
+device.name6=instantnoodlev
+device.name7=OnePlus8T
+device.name8=kebab
+device.name9=kebabt
+device.name10=kona
+supported.versions=
 supported.patchlevels=
 supported.vendorpatchlevels=
 '; }
 
 ### AnyKernel setup
-block=/dev/block/bootdevice/by-name/boot;
-is_slot_device=1;
-ramdisk_compression=auto;
-patch_vbmeta_flag=auto;
+# Modern osm0sis/AnyKernel3 requires UPPERCASE shell variables (lowercase compat was removed).
+BLOCK=boot;
+IS_SLOT_DEVICE=auto;
+RAMDISK_COMPRESSION=auto;
+PATCH_VBMETA_FLAG=auto;
 
 ### AnyKernel methods (DO NOT CHANGE)
 . tools/ak3-core.sh;
