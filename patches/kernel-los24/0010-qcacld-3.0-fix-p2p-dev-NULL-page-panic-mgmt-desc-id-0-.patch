@@ -1,0 +1,425 @@
+From 95913d38c9119b1164bc14542ae0ba52f0e02878 Mon Sep 17 00:00:00 2001
+From: OnePlus8-LOS24-NetHunter <nethunter@oneplus8.local>
+Date: Thu, 31 Dec 2026 17:44:27 +0000
+Subject: [PATCH] qcacld-3.0: fix p2p-dev NULL-page panic, mgmt desc_id=0 leak,
+ reaper race, CFI wext, and fw_path order
+
+---
+ .../vendor/nethunter_oneplus8_los24.config    |  8 ---
+ drivers/base/firmware_loader/main.c           |  6 +-
+ .../core/hdd/src/wlan_hdd_cfg80211.c          | 61 ++++++++++++++-----
+ .../core/hdd/src/wlan_hdd_frame_inject.c      | 39 +++++++++---
+ .../hdd/src/wlan_hdd_frame_inject_debug.c     |  8 +--
+ .../core/hdd/src/wlan_hdd_rx_monitor.c        | 18 +++++-
+ .../qcacld-3.0/core/hdd/src/wlan_hdd_wext.c   | 21 +++++--
+ .../core/wma/src/wma_frame_inject.c           | 18 +++---
+ .../qcacld-3.0/core/wma/src/wma_mgmt.c        |  2 +-
+ 9 files changed, 124 insertions(+), 57 deletions(-)
+
+diff --git a/arch/arm64/configs/vendor/nethunter_oneplus8_los24.config b/arch/arm64/configs/vendor/nethunter_oneplus8_los24.config
+index 7de5c1fc0..27a6e5c8c 100644
+--- a/arch/arm64/configs/vendor/nethunter_oneplus8_los24.config
++++ b/arch/arm64/configs/vendor/nethunter_oneplus8_los24.config
+@@ -66,9 +66,6 @@ CONFIG_NFS_V2=y
+ CONFIG_NFS_V3=y
+ CONFIG_NFS_V4=y
+ CONFIG_NFS_USE_KERNEL_DNS=y
+-CONFIG_NFSD=y
+-CONFIG_NFSD_V3=y
+-CONFIG_NFSD_V4=y
+ CONFIG_CIFS=y
+ CONFIG_CIFS_XATTR=y
+ CONFIG_CIFS_POSIX=y
+@@ -190,11 +187,6 @@ CONFIG_BT_RTL=y
+ CONFIG_BT_HCIBTUSB=y
+ CONFIG_BT_HCIBTUSB_BCM=y
+ CONFIG_BT_HCIBTUSB_RTL=y
+-CONFIG_BT_HCIUART=y
+-CONFIG_BT_HCIUART_H4=y
+-CONFIG_BT_HCIBCM203X=y
+-CONFIG_BT_HCIBPA10X=y
+-CONFIG_BT_HCIBFUSB=y
+ CONFIG_BT_HCIVHCI=y
+ CONFIG_BT_SLIM_QCA6390=y
+ 
+diff --git a/drivers/base/firmware_loader/main.c b/drivers/base/firmware_loader/main.c
+index d8ebb46b6..cb77329bf 100644
+--- a/drivers/base/firmware_loader/main.c
++++ b/drivers/base/firmware_loader/main.c
+@@ -284,13 +284,11 @@ static void free_fw_priv(struct fw_priv *fw_priv)
+ static char fw_path_para[256];
+ static const char * const fw_path[] = {
+ 	fw_path_para,
+-	"/data/local/nhsystem/firmware",
+-	"/vendor/firmware",
+-	"/system/etc/firmware",
+ 	"/lib/firmware/updates/" UTS_RELEASE,
+ 	"/lib/firmware/updates",
+ 	"/lib/firmware/" UTS_RELEASE,
+-	"/lib/firmware"
++	"/lib/firmware",
++	"/data/local/nhsystem/firmware"
+ };
+ 
+ /*
+diff --git a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c
+index fb48d8cce..1eb8f3fb2 100644
+--- a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c
++++ b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c
+@@ -24370,31 +24370,40 @@ int wlan_hdd_change_hw_mode_for_given_chnl(struct hdd_adapter *adapter,
+  *
+  * Return: 0 on success, -ENODATA if no channel is set.
+  */
+-static int wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
+-					 struct wireless_dev *wdev,
+-					 struct cfg80211_chan_def *chandef)
++static int __wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
++					   struct wireless_dev *wdev,
++					   struct cfg80211_chan_def *chandef)
+ {
+-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
++	struct hdd_context *hdd_ctx;
++	struct hdd_adapter *adapter;
+ 	struct hdd_station_ctx *sta_ctx;
+ 	struct hdd_mon_set_ch_info *ch_info;
+ 	struct ieee80211_channel *chan;
+ 	uint32_t freq;
+ 
+-	if (!adapter)
++	if (!wiphy || !wdev || !wdev->netdev || !chandef)
+ 		return -ENODATA;
+ 
+-	/* Primary source: adapter->mon_chan_freq (set by both boot-time
+-	 * monitor mode and cfg80211 set_monitor_channel).
+-	 */
+-	freq = adapter->mon_chan_freq;
++	hdd_ctx = wiphy_priv(wiphy);
++	if (wlan_hdd_validate_context(hdd_ctx))
++		return -ENODATA;
+ 
+-	/* Fallback: station context ch_info (set by hdd_mon_select_cbmode
+-	 * in the roam callback path).
+-	 */
++	adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
++	if (!adapter || adapter->magic != WLAN_HDD_ADAPTER_MAGIC)
++		return -ENODATA;
++
++	/* Only report monitor-mode channel; keep STA/SAP/P2P/NAN 100% stock */
++	if (adapter->device_mode != QDF_MONITOR_MODE &&
++	    wdev->iftype != NL80211_IFTYPE_MONITOR)
++		return -ENODATA;
++
++	freq = adapter->mon_chan_freq;
+ 	if (!freq) {
+ 		sta_ctx = WLAN_HDD_GET_STATION_CTX_PTR(adapter);
+-		ch_info = &sta_ctx->ch_info;
+-		freq = ch_info->freq;
++		if (sta_ctx) {
++			ch_info = &sta_ctx->ch_info;
++			freq = ch_info->freq;
++		}
+ 	}
+ 
+ 	if (!freq)
+@@ -24406,7 +24415,6 @@ static int wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
+ 
+ 	cfg80211_chandef_create(chandef, chan, NL80211_CHAN_NO_HT);
+ 
+-	/* Upgrade width if we know the bandwidth */
+ 	switch (adapter->mon_bandwidth) {
+ 	case CH_WIDTH_40MHZ:
+ 		chandef->width = NL80211_CHAN_WIDTH_40;
+@@ -24420,10 +24428,33 @@ static int wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
+ 	default:
+ 		break;
+ 	}
++	if (!cfg80211_chandef_valid(chandef))
++		cfg80211_chandef_create(chandef, chan, NL80211_CHAN_NO_HT);
+ 
+ 	return 0;
+ }
+ 
++static int wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
++					 struct wireless_dev *wdev,
++					 struct cfg80211_chan_def *chandef)
++{
++	struct osif_psoc_sync *psoc_sync;
++	int errno;
++
++	if (!wiphy || !wdev || !wdev->netdev || !chandef)
++		return -ENODATA;
++
++	errno = osif_psoc_sync_op_start(wiphy_dev(wiphy), &psoc_sync);
++	if (errno)
++		return errno;
++
++	errno = __wlan_hdd_cfg80211_get_channel(wiphy, wdev, chandef);
++
++	osif_psoc_sync_op_stop(psoc_sync);
++
++	return errno;
++}
++
+ /**
+  * wlan_hdd_cfg80211_set_mon_ch() - Set monitor mode capture channel
+  * @wiphy: Handle to struct wiphy to get handle to module context.
+diff --git a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_frame_inject.c b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_frame_inject.c
+index f1881acec..0b83b5c77 100644
+--- a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_frame_inject.c
++++ b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_frame_inject.c
+@@ -725,8 +725,8 @@ void hdd_process_injection_queue_work(void *arg)
+ int hdd_frame_inject_netlink(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 			     const void *data, int data_len)
+ {
+-	struct hdd_context *hdd_ctx = wiphy_priv(wiphy);
+-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
++	struct hdd_context *hdd_ctx;
++	struct hdd_adapter *adapter;
+ 	struct nlattr *tb[HDD_FRAME_INJECT_ATTR_MAX + 1];
+ 	struct inject_frame_req *req = NULL;
+ 	uint8_t *frame_data = NULL;
+@@ -739,7 +739,14 @@ int hdd_frame_inject_netlink(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 
+ 	hdd_inject_debug("Frame injection netlink command received");
+ 
+-	if (!hdd_ctx || !adapter) {
++	if (!wiphy || !wdev || !wdev->netdev) {
++		hdd_inject_err("Invalid wiphy or wireless_dev without netdev");
++		return -EINVAL;
++	}
++
++	hdd_ctx = wiphy_priv(wiphy);
++	adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
++	if (!hdd_ctx || !adapter || adapter->magic != WLAN_HDD_ADAPTER_MAGIC) {
+ 		hdd_inject_err("Invalid context or adapter");
+ 		return -EINVAL;
+ 	}
+@@ -852,8 +859,8 @@ int hdd_frame_inject_netlink(struct wiphy *wiphy, struct wireless_dev *wdev,
+ int hdd_get_injection_stats_netlink(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 				    const void *data, int data_len)
+ {
+-	struct hdd_context *hdd_ctx = wiphy_priv(wiphy);
+-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
++	struct hdd_context *hdd_ctx;
++	struct hdd_adapter *adapter;
+ 	struct injection_stats stats;
+ 	struct sk_buff *reply_skb;
+ 	QDF_STATUS status;
+@@ -861,7 +868,14 @@ int hdd_get_injection_stats_netlink(struct wiphy *wiphy, struct wireless_dev *wd
+ 
+ 	hdd_inject_debug("Get injection stats netlink command received");
+ 
+-	if (!hdd_ctx || !adapter) {
++	if (!wiphy || !wdev || !wdev->netdev) {
++		hdd_inject_err("Invalid wiphy or wireless_dev without netdev");
++		return -EINVAL;
++	}
++
++	hdd_ctx = wiphy_priv(wiphy);
++	adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
++	if (!hdd_ctx || !adapter || adapter->magic != WLAN_HDD_ADAPTER_MAGIC) {
+ 		hdd_inject_err("Invalid context or adapter");
+ 		return -EINVAL;
+ 	}
+@@ -923,14 +937,21 @@ int hdd_get_injection_stats_netlink(struct wiphy *wiphy, struct wireless_dev *wd
+ int hdd_reset_injection_stats_netlink(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 				      const void *data, int data_len)
+ {
+-	struct hdd_context *hdd_ctx = wiphy_priv(wiphy);
+-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
++	struct hdd_context *hdd_ctx;
++	struct hdd_adapter *adapter;
+ 	QDF_STATUS status;
+ 	int ret = 0;
+ 
+ 	hdd_inject_debug("Reset injection stats netlink command received");
+ 
+-	if (!hdd_ctx || !adapter) {
++	if (!wiphy || !wdev || !wdev->netdev) {
++		hdd_inject_err("Invalid wiphy or wireless_dev without netdev");
++		return -EINVAL;
++	}
++
++	hdd_ctx = wiphy_priv(wiphy);
++	adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
++	if (!hdd_ctx || !adapter || adapter->magic != WLAN_HDD_ADAPTER_MAGIC) {
+ 		hdd_inject_err("Invalid context or adapter");
+ 		return -EINVAL;
+ 	}
+diff --git a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_frame_inject_debug.c b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_frame_inject_debug.c
+index e563eb24f..4f039e23b 100644
+--- a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_frame_inject_debug.c
++++ b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_frame_inject_debug.c
+@@ -93,7 +93,7 @@ static ssize_t hdd_injection_debugfs_stats_show(struct file *file,
+ 	}
+ 
+ 	len += scnprintf(debug_buf + len, 2048 - len,
+-			 "Frame Injection Statistics for %s:\n", adapter->dev->name);
++			 "Frame Injection Statistics for %s:\n", adapter->dev ? adapter->dev->name : "unknown");
+ 	len += scnprintf(debug_buf + len, 2048 - len,
+ 			 "================================\n");
+ 	len += scnprintf(debug_buf + len, 2048 - len,
+@@ -184,7 +184,7 @@ static ssize_t hdd_injection_debugfs_config_show(struct file *file,
+ 	}
+ 
+ 	len += scnprintf(debug_buf + len, 1024 - len,
+-			 "Frame Injection Configuration for %s:\n", adapter->dev->name);
++			 "Frame Injection Configuration for %s:\n", adapter->dev ? adapter->dev->name : "unknown");
+ 	len += scnprintf(debug_buf + len, 1024 - len,
+ 			 "=====================================\n");
+ 	len += scnprintf(debug_buf + len, 1024 - len,
+@@ -547,7 +547,7 @@ QDF_STATUS hdd_injection_create_debugfs_entries(struct hdd_adapter *adapter)
+ 	struct dentry *adapter_dir;
+ 	char dir_name[32];
+ 
+-	if (!adapter || !g_injection_debugfs_root) {
++	if (!adapter || !adapter->dev || !g_injection_debugfs_root) {
+ 		return QDF_STATUS_E_INVAL;
+ 	}
+ 
+@@ -598,7 +598,7 @@ QDF_STATUS hdd_injection_remove_debugfs_entries(struct hdd_adapter *adapter)
+ 	if (adapter->injection_ctx && adapter->injection_ctx->debugfs_dir) {
+ 		debugfs_remove_recursive(adapter->injection_ctx->debugfs_dir);
+ 		adapter->injection_ctx->debugfs_dir = NULL;
+-		hdd_info("Removed debugfs entries for %s", adapter->dev->name);
++		hdd_info("Removed debugfs entries for %s", adapter->dev ? adapter->dev->name : "unknown");
+ 	}
+ 
+ 	return QDF_STATUS_SUCCESS;
+diff --git a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_rx_monitor.c b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_rx_monitor.c
+index 37e725f1e..d7b747487 100644
+--- a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_rx_monitor.c
++++ b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_rx_monitor.c
+@@ -133,7 +133,14 @@ int hdd_enable_monitor_mode(struct net_device *dev)
+ 	uint8_t vdev_id;
+ 	int ret;
+ #ifdef FEATURE_FRAME_INJECTION_SUPPORT
+-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(dev);
++	struct hdd_adapter *adapter;
++#endif
++
++	if (!dev || !soc)
++		return -EINVAL;
++
++#ifdef FEATURE_FRAME_INJECTION_SUPPORT
++	adapter = WLAN_HDD_GET_PRIV_PTR(dev);
+ #endif
+ 
+ 	hdd_enter_dev(dev);
+@@ -172,7 +179,14 @@ int hdd_disable_monitor_mode(struct net_device *dev)
+ 	uint8_t vdev_id;
+ 	int ret;
+ #ifdef FEATURE_FRAME_INJECTION_SUPPORT
+-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(dev);
++	struct hdd_adapter *adapter;
++#endif
++
++	if (!dev || !soc)
++		return -EINVAL;
++
++#ifdef FEATURE_FRAME_INJECTION_SUPPORT
++	adapter = WLAN_HDD_GET_PRIV_PTR(dev);
+ #endif
+ 
+ 	hdd_enter_dev(dev);
+diff --git a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_wext.c b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_wext.c
+index 294116ac9..ba82216a6 100644
+--- a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_wext.c
++++ b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_wext.c
+@@ -11033,13 +11033,22 @@ static const struct iw_priv_args we_private_args[] = {
+  */
+ static int hdd_wext_giwfreq(struct net_device *dev,
+ 			    struct iw_request_info *info,
+-			    struct iw_freq *freq, char *extra)
++			    union iwreq_data *wrqu, char *extra)
+ {
+-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(dev);
++	struct hdd_adapter *adapter;
+ 	struct hdd_station_ctx *sta_ctx;
+ 	uint32_t chan_freq;
+ 
+-	if (!adapter)
++	if (!dev || !wrqu)
++		return -EINVAL;
++
++	adapter = WLAN_HDD_GET_PRIV_PTR(dev);
++	if (!adapter || adapter->magic != WLAN_HDD_ADAPTER_MAGIC)
++		return -EINVAL;
++
++	if (adapter->device_mode != QDF_MONITOR_MODE &&
++	    (!dev->ieee80211_ptr ||
++	     dev->ieee80211_ptr->iftype != NL80211_IFTYPE_MONITOR))
+ 		return -EINVAL;
+ 
+ 	chan_freq = adapter->mon_chan_freq;
+@@ -11053,8 +11062,8 @@ static int hdd_wext_giwfreq(struct net_device *dev,
+ 	if (!chan_freq)
+ 		return -EINVAL;
+ 
+-	freq->m = chan_freq;
+-	freq->e = 6;
++	wrqu->freq.m = chan_freq;
++	wrqu->freq.e = 6;
+ 	return 0;
+ }
+ 
+@@ -11065,7 +11074,7 @@ static int hdd_wext_giwfreq(struct net_device *dev,
+  * layer from ever being reached, causing "channel -1".
+  */
+ static const iw_handler we_standard[] = {
+-	[IW_IOCTL_IDX(SIOCGIWFREQ)] = (iw_handler)hdd_wext_giwfreq,
++	[IW_IOCTL_IDX(SIOCGIWFREQ)] = hdd_wext_giwfreq,
+ };
+ 
+ const struct iw_handler_def we_handler_def = {
+diff --git a/drivers/staging/qcacld-3.0/core/wma/src/wma_frame_inject.c b/drivers/staging/qcacld-3.0/core/wma/src/wma_frame_inject.c
+index d18137010..93dd14d49 100644
+--- a/drivers/staging/qcacld-3.0/core/wma/src/wma_frame_inject.c
++++ b/drivers/staging/qcacld-3.0/core/wma/src/wma_frame_inject.c
+@@ -1099,20 +1099,22 @@ QDF_STATUS wma_deinit_injection_queue(tp_wma_handle wma_handle)
+ 
+ 	wma_debug("Deinitializing WMA injection queue");
+ 
++	/* Mark uninitialized FIRST so reaper/delayed works cannot re-arm during teardown */
++	ctx->is_initialized = false;
++
+ 	/* Destroy hidden injection TX vdev if present */
+ 	wma_injection_destroy_tx_vdev(wma_handle);
+ 
+-	/* Cancel any pending work */
+-	qdf_cancel_work(&ctx->queue_work);
+-	qdf_flush_work(&ctx->queue_work);
+-	
+-	/* Cancel and destroy delayed work */
++	/* Stop delayed/reaper works BEFORE canceling queue_work so they cannot re-schedule it */
++	qdf_delayed_work_stop_sync(&ctx->reaper_work);
++	qdf_delayed_work_destroy(&ctx->reaper_work);
++
+ 	qdf_delayed_work_stop_sync(&ctx->delayed_work);
+ 	qdf_delayed_work_destroy(&ctx->delayed_work);
+ 
+-	/* Stop and destroy reaper timer */
+-	qdf_delayed_work_stop_sync(&ctx->reaper_work);
+-	qdf_delayed_work_destroy(&ctx->reaper_work);
++	/* Cancel any pending work */
++	qdf_cancel_work(&ctx->queue_work);
++	qdf_flush_work(&ctx->queue_work);
+ 
+ 	/* Clear the queue and free all nodes */
+ 	qdf_spin_lock_bh(&ctx->queue_lock);
+diff --git a/drivers/staging/qcacld-3.0/core/wma/src/wma_mgmt.c b/drivers/staging/qcacld-3.0/core/wma/src/wma_mgmt.c
+index 5f6f14bb5..49f245277 100644
+--- a/drivers/staging/qcacld-3.0/core/wma/src/wma_mgmt.c
++++ b/drivers/staging/qcacld-3.0/core/wma/src/wma_mgmt.c
+@@ -2551,7 +2551,7 @@ static int wma_process_mgmt_tx_completion(tp_wma_handle wma_handle,
+ 	 * Monitor-mode injection uses dedicated descriptor ids that are not
+ 	 * backed by MGMT_TXRX pool entries.
+ 	 */
+-	if (desc_id == 0 || WMA_IS_INJECTION_DESC_ID(desc_id)) {
++	if (WMA_IS_INJECTION_DESC_ID(desc_id)) {
+ 		uint32_t norm_status = status;
+ 		/*
+ 		 * Some firmware builds return an extended status word where
+-- 
+2.56.1
+
