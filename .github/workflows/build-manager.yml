@@ -27,30 +27,45 @@ jobs:
       keystore: ${{ steps.gen.outputs.keystore }}
       keystore_password: ${{ steps.gen.outputs.keystore_password }}
       key_password: ${{ steps.gen.outputs.key_password }}
+      use_temp_keystore: ${{ steps.gen.outputs.use_temp_keystore }}
+      has_bot_token: ${{ steps.gen.outputs.has_bot_token }}
     steps:
-      - name: Generate temporary keystore
-        if: github.event_name == 'pull_request'
+      - name: Generate temporary keystore (PR or missing KEYSTORE secret)
         id: gen
+        env:
+          PROD_KEYSTORE: ${{ secrets.KEYSTORE }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
         run: |
-          KEYSTORE_PASSWORD=$(openssl rand -hex 32)
-          KEY_PASSWORD=$(openssl rand -hex 32)
-          echo "keystore_password=$KEYSTORE_PASSWORD" >> $GITHUB_OUTPUT
-          echo "key_password=$KEY_PASSWORD" >> $GITHUB_OUTPUT
+          if [ -n "$BOT_TOKEN" ]; then
+            echo "has_bot_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_bot_token=false" >> "$GITHUB_OUTPUT"
+          fi
 
-          keytool -genkeypair \
-            -alias pr-key \
-            -keyalg RSA -keysize 2048 \
-            -validity 1 \
-            -storepass "$KEYSTORE_PASSWORD" \
-            -keypass "$KEY_PASSWORD" \
-            -dname "CN=KernelSU PR Build" \
-            -storetype JKS \
-            -keystore pr-key.jks
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ -z "$PROD_KEYSTORE" ]; then
+            echo "use_temp_keystore=true" >> "$GITHUB_OUTPUT"
+            KEYSTORE_PASSWORD=$(openssl rand -hex 32)
+            KEY_PASSWORD=$(openssl rand -hex 32)
+            echo "keystore_password=$KEYSTORE_PASSWORD" >> "$GITHUB_OUTPUT"
+            echo "key_password=$KEY_PASSWORD" >> "$GITHUB_OUTPUT"
 
-          echo "keystore=$(base64 -w 0 pr-key.jks)" >> $GITHUB_OUTPUT
+            keytool -genkeypair \
+              -alias pr-key \
+              -keyalg RSA -keysize 2048 \
+              -validity 1 \
+              -storepass "$KEYSTORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" \
+              -dname "CN=KernelSU Ephemeral Build" \
+              -storetype JKS \
+              -keystore pr-key.jks
+
+            echo "keystore=$(base64 -w 0 pr-key.jks)" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_temp_keystore=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Extract certificate hash and size
-        if: github.event_name == 'pull_request'
+        if: steps.gen.outputs.use_temp_keystore == 'true'
         id: extract
         env:
           STORE_PASS: ${{ steps.gen.outputs.keystore_password }}
@@ -167,7 +182,7 @@ jobs:
           fi
 
       - name: Write key
-        if: ${{ github.event_name == 'workflow_dispatch' || ( github.event_name != 'pull_request') || github.ref_type == 'tag' }}
+        if: needs.prepare.outputs.use_temp_keystore != 'true'
         run: |
           if [ ! -z "${{ secrets.KEYSTORE }}" ]; then
             {
@@ -179,8 +194,8 @@ jobs:
             echo "${{ secrets.KEYSTORE }}" | base64 -d > key.jks
           fi
 
-      - name: Write PR key
-        if: github.event_name == 'pull_request'
+      - name: Write temporary key
+        if: needs.prepare.outputs.use_temp_keystore == 'true'
         env:
           PR_KEYSTORE: ${{ needs.prepare.outputs.keystore }}
           PR_KEYSTORE_PASSWORD: ${{ needs.prepare.outputs.keystore_password }}
@@ -304,6 +319,7 @@ jobs:
 
       - name: Prepare signing inputs
         env:
+          USE_TEMP_KEYSTORE: ${{ needs.prepare.outputs.use_temp_keystore }}
           PR_KEYSTORE: ${{ needs.prepare.outputs.keystore }}
           PR_KEYSTORE_PASSWORD: ${{ needs.prepare.outputs.keystore_password }}
           PR_KEY_PASSWORD: ${{ needs.prepare.outputs.key_password }}
@@ -312,7 +328,8 @@ jobs:
           PROD_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           PROD_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ "$USE_TEMP_KEYSTORE" = "true" ]; then
+            test -n "$PR_KEYSTORE"
             echo "$PR_KEYSTORE" | base64 -d > pr-key.jks
             echo "SIGN_KEYSTORE_FILE=pr-key.jks" >> $GITHUB_ENV
             echo "SIGN_KEY_ALIAS=pr-key" >> $GITHUB_ENV
@@ -358,7 +375,8 @@ jobs:
 
   telegram-bot-api:
     name: Telegram Bot API
-    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call'
+    needs: [prepare]
+    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call' && needs.prepare.outputs.has_bot_token == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -394,8 +412,8 @@ jobs:
           path: telegram-bot-api-binary
 
   upload-telegram:
-    needs: [repack-manager, telegram-bot-api]
-    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call'
+    needs: [prepare, repack-manager, telegram-bot-api]
+    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call' && needs.prepare.outputs.has_bot_token == 'true'
     runs-on: ubuntu-latest
 
     steps:
