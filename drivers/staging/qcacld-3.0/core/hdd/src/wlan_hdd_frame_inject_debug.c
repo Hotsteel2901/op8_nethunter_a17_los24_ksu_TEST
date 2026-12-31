@@ -93,7 +93,7 @@ static ssize_t hdd_injection_debugfs_stats_show(struct file *file,
 	}
 
 	len += scnprintf(debug_buf + len, 2048 - len,
-			 "Frame Injection Statistics for %s:\n", adapter->dev->name);
+			 "Frame Injection Statistics for %s:\n", adapter->dev ? adapter->dev->name : "unknown");
 	len += scnprintf(debug_buf + len, 2048 - len,
 			 "================================\n");
 	len += scnprintf(debug_buf + len, 2048 - len,
@@ -184,7 +184,7 @@ static ssize_t hdd_injection_debugfs_config_show(struct file *file,
 	}
 
 	len += scnprintf(debug_buf + len, 1024 - len,
-			 "Frame Injection Configuration for %s:\n", adapter->dev->name);
+			 "Frame Injection Configuration for %s:\n", adapter->dev ? adapter->dev->name : "unknown");
 	len += scnprintf(debug_buf + len, 1024 - len,
 			 "=====================================\n");
 	len += scnprintf(debug_buf + len, 1024 - len,
@@ -547,7 +547,7 @@ QDF_STATUS hdd_injection_create_debugfs_entries(struct hdd_adapter *adapter)
 	struct dentry *adapter_dir;
 	char dir_name[32];
 
-	if (!adapter || !g_injection_debugfs_root) {
+	if (!adapter || !adapter->dev || !g_injection_debugfs_root) {
 		return QDF_STATUS_E_INVAL;
 	}
 
@@ -598,7 +598,7 @@ QDF_STATUS hdd_injection_remove_debugfs_entries(struct hdd_adapter *adapter)
 	if (adapter->injection_ctx && adapter->injection_ctx->debugfs_dir) {
 		debugfs_remove_recursive(adapter->injection_ctx->debugfs_dir);
 		adapter->injection_ctx->debugfs_dir = NULL;
-		hdd_info("Removed debugfs entries for %s", adapter->dev->name);
+		hdd_info("Removed debugfs entries for %s", adapter->dev ? adapter->dev->name : "unknown");
 	}
 
 	return QDF_STATUS_SUCCESS;

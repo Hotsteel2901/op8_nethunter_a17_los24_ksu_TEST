@@ -133,7 +133,14 @@ int hdd_enable_monitor_mode(struct net_device *dev)
 	uint8_t vdev_id;
 	int ret;
 #ifdef FEATURE_FRAME_INJECTION_SUPPORT
-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(dev);
+	struct hdd_adapter *adapter;
+#endif
+
+	if (!dev || !soc)
+		return -EINVAL;
+
+#ifdef FEATURE_FRAME_INJECTION_SUPPORT
+	adapter = WLAN_HDD_GET_PRIV_PTR(dev);
 #endif
 
 	hdd_enter_dev(dev);
@@ -172,7 +179,14 @@ int hdd_disable_monitor_mode(struct net_device *dev)
 	uint8_t vdev_id;
 	int ret;
 #ifdef FEATURE_FRAME_INJECTION_SUPPORT
-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(dev);
+	struct hdd_adapter *adapter;
+#endif
+
+	if (!dev || !soc)
+		return -EINVAL;
+
+#ifdef FEATURE_FRAME_INJECTION_SUPPORT
+	adapter = WLAN_HDD_GET_PRIV_PTR(dev);
 #endif
 
 	hdd_enter_dev(dev);

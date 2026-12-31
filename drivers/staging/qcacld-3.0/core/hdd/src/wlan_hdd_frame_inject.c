@@ -725,8 +725,8 @@ void hdd_process_injection_queue_work(void *arg)
 int hdd_frame_inject_netlink(struct wiphy *wiphy, struct wireless_dev *wdev,
 			     const void *data, int data_len)
 {
-	struct hdd_context *hdd_ctx = wiphy_priv(wiphy);
-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
+	struct hdd_context *hdd_ctx;
+	struct hdd_adapter *adapter;
 	struct nlattr *tb[HDD_FRAME_INJECT_ATTR_MAX + 1];
 	struct inject_frame_req *req = NULL;
 	uint8_t *frame_data = NULL;
@@ -739,7 +739,14 @@ int hdd_frame_inject_netlink(struct wiphy *wiphy, struct wireless_dev *wdev,
 
 	hdd_inject_debug("Frame injection netlink command received");
 
-	if (!hdd_ctx || !adapter) {
+	if (!wiphy || !wdev || !wdev->netdev) {
+		hdd_inject_err("Invalid wiphy or wireless_dev without netdev");
+		return -EINVAL;
+	}
+
+	hdd_ctx = wiphy_priv(wiphy);
+	adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
+	if (!hdd_ctx || !adapter || adapter->magic != WLAN_HDD_ADAPTER_MAGIC) {
 		hdd_inject_err("Invalid context or adapter");
 		return -EINVAL;
 	}
@@ -852,8 +859,8 @@ int hdd_frame_inject_netlink(struct wiphy *wiphy, struct wireless_dev *wdev,
 int hdd_get_injection_stats_netlink(struct wiphy *wiphy, struct wireless_dev *wdev,
 				    const void *data, int data_len)
 {
-	struct hdd_context *hdd_ctx = wiphy_priv(wiphy);
-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
+	struct hdd_context *hdd_ctx;
+	struct hdd_adapter *adapter;
 	struct injection_stats stats;
 	struct sk_buff *reply_skb;
 	QDF_STATUS status;
@@ -861,7 +868,14 @@ int hdd_get_injection_stats_netlink(struct wiphy *wiphy, struct wireless_dev *wd
 
 	hdd_inject_debug("Get injection stats netlink command received");
 
-	if (!hdd_ctx || !adapter) {
+	if (!wiphy || !wdev || !wdev->netdev) {
+		hdd_inject_err("Invalid wiphy or wireless_dev without netdev");
+		return -EINVAL;
+	}
+
+	hdd_ctx = wiphy_priv(wiphy);
+	adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
+	if (!hdd_ctx || !adapter || adapter->magic != WLAN_HDD_ADAPTER_MAGIC) {
 		hdd_inject_err("Invalid context or adapter");
 		return -EINVAL;
 	}
@@ -923,14 +937,21 @@ int hdd_get_injection_stats_netlink(struct wiphy *wiphy, struct wireless_dev *wd
 int hdd_reset_injection_stats_netlink(struct wiphy *wiphy, struct wireless_dev *wdev,
 				      const void *data, int data_len)
 {
-	struct hdd_context *hdd_ctx = wiphy_priv(wiphy);
-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
+	struct hdd_context *hdd_ctx;
+	struct hdd_adapter *adapter;
 	QDF_STATUS status;
 	int ret = 0;
 
 	hdd_inject_debug("Reset injection stats netlink command received");
 
-	if (!hdd_ctx || !adapter) {
+	if (!wiphy || !wdev || !wdev->netdev) {
+		hdd_inject_err("Invalid wiphy or wireless_dev without netdev");
+		return -EINVAL;
+	}
+
+	hdd_ctx = wiphy_priv(wiphy);
+	adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
+	if (!hdd_ctx || !adapter || adapter->magic != WLAN_HDD_ADAPTER_MAGIC) {
 		hdd_inject_err("Invalid context or adapter");
 		return -EINVAL;
 	}

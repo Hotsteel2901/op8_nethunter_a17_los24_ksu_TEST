@@ -24370,31 +24370,40 @@ int wlan_hdd_change_hw_mode_for_given_chnl(struct hdd_adapter *adapter,
  *
  * Return: 0 on success, -ENODATA if no channel is set.
  */
-static int wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
-					 struct wireless_dev *wdev,
-					 struct cfg80211_chan_def *chandef)
+static int __wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
+					   struct wireless_dev *wdev,
+					   struct cfg80211_chan_def *chandef)
 {
-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
+	struct hdd_context *hdd_ctx;
+	struct hdd_adapter *adapter;
 	struct hdd_station_ctx *sta_ctx;
 	struct hdd_mon_set_ch_info *ch_info;
 	struct ieee80211_channel *chan;
 	uint32_t freq;
 
-	if (!adapter)
+	if (!wiphy || !wdev || !wdev->netdev || !chandef)
 		return -ENODATA;
 
-	/* Primary source: adapter->mon_chan_freq (set by both boot-time
-	 * monitor mode and cfg80211 set_monitor_channel).
-	 */
-	freq = adapter->mon_chan_freq;
+	hdd_ctx = wiphy_priv(wiphy);
+	if (wlan_hdd_validate_context(hdd_ctx))
+		return -ENODATA;
 
-	/* Fallback: station context ch_info (set by hdd_mon_select_cbmode
-	 * in the roam callback path).
-	 */
+	adapter = WLAN_HDD_GET_PRIV_PTR(wdev->netdev);
+	if (!adapter || adapter->magic != WLAN_HDD_ADAPTER_MAGIC)
+		return -ENODATA;
+
+	/* Only report monitor-mode channel; keep STA/SAP/P2P/NAN 100% stock */
+	if (adapter->device_mode != QDF_MONITOR_MODE &&
+	    wdev->iftype != NL80211_IFTYPE_MONITOR)
+		return -ENODATA;
+
+	freq = adapter->mon_chan_freq;
 	if (!freq) {
 		sta_ctx = WLAN_HDD_GET_STATION_CTX_PTR(adapter);
-		ch_info = &sta_ctx->ch_info;
-		freq = ch_info->freq;
+		if (sta_ctx) {
+			ch_info = &sta_ctx->ch_info;
+			freq = ch_info->freq;
+		}
 	}
 
 	if (!freq)
@@ -24406,7 +24415,6 @@ static int wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
 
 	cfg80211_chandef_create(chandef, chan, NL80211_CHAN_NO_HT);
 
-	/* Upgrade width if we know the bandwidth */
 	switch (adapter->mon_bandwidth) {
 	case CH_WIDTH_40MHZ:
 		chandef->width = NL80211_CHAN_WIDTH_40;
@@ -24420,8 +24428,31 @@ static int wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
 	default:
 		break;
 	}
+	if (!cfg80211_chandef_valid(chandef))
+		cfg80211_chandef_create(chandef, chan, NL80211_CHAN_NO_HT);
 
 	return 0;
+}
+
+static int wlan_hdd_cfg80211_get_channel(struct wiphy *wiphy,
+					 struct wireless_dev *wdev,
+					 struct cfg80211_chan_def *chandef)
+{
+	struct osif_psoc_sync *psoc_sync;
+	int errno;
+
+	if (!wiphy || !wdev || !wdev->netdev || !chandef)
+		return -ENODATA;
+
+	errno = osif_psoc_sync_op_start(wiphy_dev(wiphy), &psoc_sync);
+	if (errno)
+		return errno;
+
+	errno = __wlan_hdd_cfg80211_get_channel(wiphy, wdev, chandef);
+
+	osif_psoc_sync_op_stop(psoc_sync);
+
+	return errno;
 }
 
 /**

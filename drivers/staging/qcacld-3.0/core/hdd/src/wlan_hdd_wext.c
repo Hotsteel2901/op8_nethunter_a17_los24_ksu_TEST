@@ -11033,13 +11033,22 @@ static const struct iw_priv_args we_private_args[] = {
  */
 static int hdd_wext_giwfreq(struct net_device *dev,
 			    struct iw_request_info *info,
-			    struct iw_freq *freq, char *extra)
+			    union iwreq_data *wrqu, char *extra)
 {
-	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(dev);
+	struct hdd_adapter *adapter;
 	struct hdd_station_ctx *sta_ctx;
 	uint32_t chan_freq;
 
-	if (!adapter)
+	if (!dev || !wrqu)
+		return -EINVAL;
+
+	adapter = WLAN_HDD_GET_PRIV_PTR(dev);
+	if (!adapter || adapter->magic != WLAN_HDD_ADAPTER_MAGIC)
+		return -EINVAL;
+
+	if (adapter->device_mode != QDF_MONITOR_MODE &&
+	    (!dev->ieee80211_ptr ||
+	     dev->ieee80211_ptr->iftype != NL80211_IFTYPE_MONITOR))
 		return -EINVAL;
 
 	chan_freq = adapter->mon_chan_freq;
@@ -11053,8 +11062,8 @@ static int hdd_wext_giwfreq(struct net_device *dev,
 	if (!chan_freq)
 		return -EINVAL;
 
-	freq->m = chan_freq;
-	freq->e = 6;
+	wrqu->freq.m = chan_freq;
+	wrqu->freq.e = 6;
 	return 0;
 }
 
@@ -11065,7 +11074,7 @@ static int hdd_wext_giwfreq(struct net_device *dev,
  * layer from ever being reached, causing "channel -1".
  */
 static const iw_handler we_standard[] = {
-	[IW_IOCTL_IDX(SIOCGIWFREQ)] = (iw_handler)hdd_wext_giwfreq,
+	[IW_IOCTL_IDX(SIOCGIWFREQ)] = hdd_wext_giwfreq,
 };
 
 const struct iw_handler_def we_handler_def = {

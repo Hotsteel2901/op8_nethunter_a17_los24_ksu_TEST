@@ -1099,20 +1099,22 @@ QDF_STATUS wma_deinit_injection_queue(tp_wma_handle wma_handle)
 
 	wma_debug("Deinitializing WMA injection queue");
 
+	/* Mark uninitialized FIRST so reaper/delayed works cannot re-arm during teardown */
+	ctx->is_initialized = false;
+
 	/* Destroy hidden injection TX vdev if present */
 	wma_injection_destroy_tx_vdev(wma_handle);
+
+	/* Stop delayed/reaper works BEFORE canceling queue_work so they cannot re-schedule it */
+	qdf_delayed_work_stop_sync(&ctx->reaper_work);
+	qdf_delayed_work_destroy(&ctx->reaper_work);
+
+	qdf_delayed_work_stop_sync(&ctx->delayed_work);
+	qdf_delayed_work_destroy(&ctx->delayed_work);
 
 	/* Cancel any pending work */
 	qdf_cancel_work(&ctx->queue_work);
 	qdf_flush_work(&ctx->queue_work);
-	
-	/* Cancel and destroy delayed work */
-	qdf_delayed_work_stop_sync(&ctx->delayed_work);
-	qdf_delayed_work_destroy(&ctx->delayed_work);
-
-	/* Stop and destroy reaper timer */
-	qdf_delayed_work_stop_sync(&ctx->reaper_work);
-	qdf_delayed_work_destroy(&ctx->reaper_work);
 
 	/* Clear the queue and free all nodes */
 	qdf_spin_lock_bh(&ctx->queue_lock);
